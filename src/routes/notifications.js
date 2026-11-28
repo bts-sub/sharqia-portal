@@ -51,11 +51,16 @@ function markNoticeRead(user, key) {
   writeAll("noticeReads", all);
 }
 
+/** إشعاراتُ صاحب الجلسة — يُشارِكها `/api/home` فلا يُنادي الخادمُ نفسَه. */
+export async function myNotifications(user) {
+  const mine = readAll("notifs").filter((n) => n.userId === user.id);
+  const notice = await onLeaveNotice(user);
+  return notice ? [notice, ...mine] : mine;
+}
+
 router.get("/notifications", async (req, res, next) => {
   try {
-    const mine = readAll("notifs").filter((n) => n.userId === req.user.id);
-    const notice = await onLeaveNotice(req.user);
-    res.json({ records: notice ? [notice, ...mine] : mine });
+    res.json({ records: await myNotifications(req.user) });
   } catch (e) { next(e); }
 });
 

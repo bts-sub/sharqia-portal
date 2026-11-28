@@ -7,7 +7,7 @@
 // ===========================================================================
 import { Router } from "express";
 import { requireAuth, requireRole } from "../middleware/auth.js";
-import { getSettings, setTestMode, isTestMode, setProfileGateMode, setNotifGateMode } from "../lib/settings.js";
+import { getSettings, setTestMode, isTestMode, setProfileGateMode, setNotifGateMode, setGeneralGate } from "../lib/settings.js";
 import { connectionStatus, testConnection, clearUidCache } from "../lib/odooClient.js";
 import { maskCreds, clearCreds } from "../lib/odooCreds.js";
 import { FX_VERSION } from "../fixtures.js";
@@ -31,6 +31,13 @@ router.get("/settings", (req, res) => {
 // POST /api/settings/profile-gate { mode: "block" | "warn" } — مدير النظام فقط
 router.post("/settings/profile-gate", requireRole("admin"), (req, res) => {
   res.json({ ok: true, profileGate: setProfileGateMode(req.body?.mode) });
+});
+
+// POST /api/settings/general-gate { mode: "open" | "block" } — مدير النظام فقط
+//   «الطلب العامّ» هو البابُ الذي يسأل به الموظفُ عن نقص ملفّه، فيبقى
+//   مفتوحًا افتراضيًّا ولو شُغّل منعُ الملفّ الناقص.
+router.post("/settings/general-gate", requireRole("admin"), (req, res) => {
+  res.json({ ok: true, generalGate: setGeneralGate(req.body?.mode) });
 });
 
 // POST /api/settings/notif-gate { mode: "block" | "warn" } — مدير النظام فقط

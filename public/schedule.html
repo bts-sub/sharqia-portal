@@ -100,7 +100,11 @@
   .hbar { max-width: var(--col); margin: 0 auto; padding: 10px 16px 6px;
     display: flex; align-items: center; gap: 10px; }
   .hbar h1 { margin: 0; font-size: 15px; font-weight: 800; flex: 1; }
-  .back { width: 32px; height: 32px; border-radius: 10px; border: 1px solid var(--line);
+  /* ⚠️ على قياس زرِّ رجوعِ التطبيق تمامًا: ٣٦×٣٦ ونصفُ قطرٍ ١٢. وكان
+     ٣٢×٣٠ بنصف قطرٍ ١٠ ورمزًا نصيًّا «›» — فيبدو سهمًا آخرَ بخطٍّ آخر،
+     وهو أوّلُ ما تقع عليه العينُ في الشاشة. والآن أيقونةُ chevron-right
+     نفسُها التي في الحزمة (lucide) بالمسار ذاته. */
+  .back { width: 36px; height: 36px; border-radius: 12px; border: 1px solid var(--line);
     background: var(--alt); color: var(--ink); font-size: 16px; cursor: pointer;
     display: grid; place-items: center; flex: 0 0 auto; }
 
@@ -204,7 +208,7 @@
      وباجتماعهما في عنصرٍ لاصقٍ واحدٍ لا يُقصّ أبدًا. -->
 <header>
   <div class="hbar" id="sq-top">
-    <button class="back" id="sq-back" aria-label="رجوع">›</button>
+    <button class="back" id="sq-back" aria-label="رجوع"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="20" height="20"><path d="m9 18 6-6-6-6"/></svg></button>
     <h1>المهام والجدول</h1>
   </div>
   <div class="hbar" style="padding-top:0;padding-bottom:10px">

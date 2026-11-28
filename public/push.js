@@ -200,6 +200,26 @@
 
   // تسجيل الجهاز عند الخادم. يُعاد في كل إقلاع: الاشتراك ينتهي من تلقاء نفسه
   // أحيانًا (تنظيف المتصفّح أو تبديل الجهاز)، والتسجيل بالـ endpoint فلا يتكرّر.
+  //
+  // ⚠️ ولا يُعاد التسجيلُ ما دام هو نفسُه. كان الفحصُ الدوريُّ يُرسل اشتراكًا
+  //    قائمًا إلى الخادم كلَّ عشرين ثانية — كتابةٌ في المخزن لا تُغيّر شيئًا،
+  //    وهي ضِعفُ ما ينبغي من النداءات في أثقل حالة. فتُحفظ بصمةُ آخر تسجيلٍ
+  //    ناجح (الـendpoint والجهاز)، ولا يُعاد قبل يومٍ أو تبدُّلِ أحدهما.
+  var SUB_KEY = "sq.push.sub";
+  function subMark(ep) {
+    try {
+      localStorage.setItem(SUB_KEY,
+        JSON.stringify({ ep: ep, dev: deviceId(), at: Date.now() }));
+    } catch (e) {}
+  }
+  function subFresh(ep) {
+    try {
+      var v = JSON.parse(localStorage.getItem(SUB_KEY) || "null");
+      return !!v && v.ep === ep && v.dev === deviceId()
+        && Date.now() - Number(v.at || 0) < 864e5;      // يومٌ واحد
+    } catch (e) { return false; }
+  }
+
   function subscribe() {
     if (!supported || perm() !== "granted" || !state.key) return Promise.resolve(false);
     return navigator.serviceWorker.ready.then(function (reg) {
@@ -211,10 +231,12 @@
         });
       });
     }).then(function (sub) {
+      var ep = (sub && sub.endpoint) || "";
+      if (ep && subFresh(ep)) return true;              // مسجَّلٌ ولم يتبدّل
       return api("/api/push/subscribe", {
         subscription: sub.toJSON ? sub.toJSON() : sub,
         deviceId: deviceId(),
-      }).then(function (r) { return r.ok; });
+      }).then(function (r) { if (r.ok && ep) subMark(ep); return r.ok; });
     }).catch(function () { return false; });
   }
 
@@ -393,7 +415,12 @@
         var p = perm();
         if (p === "granted") {
           // الإشعارات تمّت — يبقى الموقع
-          return subscribe().then(function () { return geoGate(block); });
+          return subscribe().then(function (ok) {
+            return geoGate(block).then(function (geoOk) {
+              // تمّ الشرطان: لا شيءَ بعدُ يُنتظَر، فيتوقّف الفحصُ الدوريّ
+              if (ok && geoOk) { try { window.__sqPushSettled = true; } catch (e) {} }
+            });
+          });
         }
         if (p === "denied") { if (block) blockDenied(); else warnBanner(); return; }
         // الإذن لم يُطلب بعد: يُطلب تلقائيًّا مرّةً، فإن لم يستجب المتصفّح
@@ -411,15 +438,18 @@
   }
 
   /** بعد الإشعارات يأتي الموقع: الحاجز واحد، والشرطان يُطلبان في فتحةٍ واحدة. */
+  //  ويردّ «تمّ» أو «لم يتمّ» ليُعرف هل بقي شيءٌ يُنتظَر — فيتوقّف الفحصُ
+  //  الدوريُّ عند التمام.
   function geoGate(block) {
     return geoCheck().then(function (st) {
-      if (st === "granted" || st === "unsupported") { clear(); dropWarn(); return; }
-      if (!block) { warnBanner(); return; }
-      if (st === "denied") { blockGeo(true); return; }
+      if (st === "granted" || st === "unsupported") { clear(); dropWarn(); return true; }
+      if (!block) { warnBanner(); return false; }
+      if (st === "denied") { blockGeo(true); return false; }
       // "prompt": يُطلب الإذن مرّةً تلقائيًّا، وإلا فبزرٍّ صريح
       return askGeo().then(function (r2) {
-        if (r2 === "granted" || r2 === "unsupported") { clear(); dropWarn(); return; }
+        if (r2 === "granted" || r2 === "unsupported") { clear(); dropWarn(); return true; }
         blockGeo(r2 === "denied");
+        return false;
       });
     });
   }
@@ -508,11 +538,17 @@
 
   // فتحُ الإشعار والتطبيق مغلق: عاملُ الخدمة يفتحه على «/؟n=…»، فتُقرأ
   // الوجهة هنا بعد إقلاع الواجهة ثم يُنظَّف العنوان فلا يتكرّر الانتقال.
+  // ⚠️ وكلُّ إشعارٍ يفتح عنصرَه لا قائمةَ الإشعارات: كان المُشعَرُ بطلبٍ
+  //    اعتُمد يُفتح له تبويبُ الإشعارات فيبحث عن طلبه بين عشرات — والرقمُ
+  //    كان يصل في الرابط (`req=`) ولا يُقرأ. و«جدولي» يقرؤها
+  //    schedule-entry.js بعلامة `sq=schedule`، فلا تُعاد هنا.
   function deepLink() {
     var q;
     try { q = new URLSearchParams(location.search); } catch (e) { return; }
     var n = q.get("n"), pid = Number(q.get("pid") || 0);
-    if (!n) return;
+    var req = q.get("req") || "", lid = Number(q.get("lid") || 0);
+    if (!n && !req) return;
+    if (q.get("sq") === "schedule") return;   // لصاحبها
     var tries = 0;
     var timer = setInterval(function () {
       tries++;
@@ -520,6 +556,10 @@
         clearInterval(timer);
         try {
           if (n === "discipline") window.SQ_navFn({ name: "discipline", focus: pid });
+          else if (n === "letter" && lid)
+            window.open("/api/letters/" + lid + "/pdf?view=1", "_blank", "noopener");
+          else if (n === "letters") window.SQ_navFn({ name: "myLetters" });
+          else if (req) window.SQ_navFn({ name: "detail", id: req });
           else window.SQ_navFn({ name: "tab", tab: "notifs" });
         } catch (e) {}
         try { history.replaceState(history.state, "", location.pathname); } catch (e) {}
@@ -534,5 +574,14 @@
     if (!document.hidden) check(true);
   });
   // بعد تسجيل الدخول تتغيّر الجلسة ولا تُعاد الصفحة: فحصٌ دوريّ خفيف يلتقطها.
-  setInterval(function () { check(false); }, 20000);
+  //
+  // ⚠️ وينتهي الفحصُ بانتهاء سببه. كان يدور كلَّ عشرين ثانيةً إلى الأبد —
+  //    نداءُ المفتاح ثمّ تسجيلُ اشتراكٍ قائم، ثلاثُ مرّاتٍ في الدقيقة ما
+  //    دامت الشاشةُ مفتوحة. وهو إنّما وُضع ليلتقط جلسةً جديدةً بعد الدخول:
+  //    فإذا تمّ الحاجزُ (إذنٌ ممنوحٌ واشتراكٌ مسجَّلٌ وموقعٌ مقبول) فلا شيءَ
+  //    بعدُ يُنتظَر، ويبقى `visibilitychange` يفحص عند كلِّ عودةٍ للشاشة.
+  var tick = setInterval(function () {
+    if (window.__sqPushSettled) { clearInterval(tick); return; }
+    check(false);
+  }, 60000);
 })();

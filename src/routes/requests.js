@@ -22,7 +22,7 @@ const CAT_AR = {
   letters: "الخطابات", training: "التدريب", insurance: "التأمين",
   complaint: "الشكاوى", offboard: "إنهاء الخدمة", general: "طلب عام",
 };
-import { isTestMode, profileGateMode } from "../lib/settings.js";
+import { isTestMode, profileGateMode, generalGateOpen } from "../lib/settings.js";
 import { badRequest, notFound, forbidden } from "../lib/errors.js";
 
 const router = Router();
@@ -56,6 +56,11 @@ const COMPLETION_EXEMPT = new Set(["تحديث البيانات"]);
 async function assertProfileComplete(user, p) {
   if (profileGateMode() !== "block") return;
   if (COMPLETION_EXEMPT.has(String(p.service || "").trim())) return;
+  // ⚠️ والطلبُ العامّ بابُ السؤال عن النقص نفسِه: أكثرُ ما ينقص الملفّاتَ
+  //   بيدِ الموارد البشرية لا بيدِ الموظف (المدير المباشر، القسم، الرصيد)،
+  //   فحبسُه عن هذا الباب حبسٌ بما لا يملك إصلاحه. والإعدادُ يُغلقه إن أرادت
+  //   الإدارة: POST /api/settings/general-gate.
+  if (String(p.category || "") === "general" && generalGateOpen()) return;
   const self = String(user.odooEmployeeId || "");
   const ben = String(p.beneficiaryId || "").replace(/^E/, "");
   if (ben && self && ben !== self) return;

@@ -44,6 +44,7 @@ import supportRoutes from "./routes/support.js";
 import salesRoutes from "./routes/sales.js";
 import warehouseRoutes from "./routes/warehouse.js";
 import scheduleRoutes from "./routes/schedule.js";
+import homeRoutes from "./routes/home.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -56,10 +57,16 @@ app.use(helmet({
   contentSecurityPolicy: {
     useDefaults: true,
     directives: {
-      "script-src": ["'self'", "'unsafe-inline'", "'unsafe-eval'", "blob:"],
-      "script-src-elem": ["'self'", "'unsafe-inline'", "blob:"],
+      // static.cloudflareinsights.com: كلاودفلير تحقن سكربتَ القياس في صفحةِ
+      // أيِّ نطاقٍ يمرّ بها إن كانت Web Analytics مفعَّلة — ليس من حزمتنا ولا
+      // نملك إسقاطه من المصدر، فكان يُحجب ويُسجَّل خطأً في كلِّ فتحة. وأضيقُ
+      // منه: إطفاءُ Web Analytics من لوحة كلاودفلير، فلا يُحقَن أصلًا.
+      "script-src": ["'self'", "'unsafe-inline'", "'unsafe-eval'", "blob:",
+        "https://static.cloudflareinsights.com"],
+      "script-src-elem": ["'self'", "'unsafe-inline'", "blob:",
+        "https://static.cloudflareinsights.com"],
       "worker-src": ["'self'", "blob:"],
-      "connect-src": ["'self'"],
+      "connect-src": ["'self'", "https://static.cloudflareinsights.com"],
       "img-src": ["'self'", "data:", "https:"],
       "style-src": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
       "style-src-elem": ["'self'", "'unsafe-inline'", "https://fonts.googleapis.com"],
@@ -250,6 +257,8 @@ app.use("/api", learningRoutes);
 app.use("/api", disciplineRoutes);
 app.use("/api", pushRoutes);
 app.use("/api", scheduleRoutes);
+// إقلاعُ الشاشة في نداءٍ واحد
+app.use("/api", homeRoutes);
 app.use(certRoutes);
 // البطاقة المهنية: يحمل مساري /api/me/card و /c/:token — يُركّب قبل التقاط
 // الواجهة لكل المسارات (app.get("*")) وإلا ابتلعت الصفحةُ العامةَ الرابطَ.
@@ -286,7 +295,32 @@ if (fs.existsSync(frontendPath)) {
   const withSchedule = (src) => src.includes("/schedule-entry.js") ? src
     : src.replace("</body>",
       `<script src="/schedule-entry.js?v=${config.version}" defer></script></body>`);
-  const indexHtml = withSchedule(stamp(fs.readFileSync(frontendPath, "utf8")));
+
+  // عنوانٌ في الرابط لكلِّ شاشة — يُحقَن كأخيه، فيبقى ولو استُبدلت الحزمة.
+  const withNavUrl = (src) => src.includes("/nav-url.js") ? src
+    : src.replace("</body>",
+      `<script src="/nav-url.js?v=${config.version}" defer></script></body>`);
+
+  // ⚠️ عمودٌ بعرض ٤٤٠ على شاشةٍ عرضُها ١٩٢٠: الحزمةُ مبنيّةٌ للجوّال،
+  // فيقرأ مديرُ الموارد البشرية جداولَ الموافقات في شريطٍ ضيّقٍ وسطَ
+  // فراغٍ أبيض. والعمودُ مكتوبٌ في سمةِ style لكلِّ حاضنة (maxWidth:440)،
+  // فلا يُنال إلّا بمطابقةِ نصِّها — ويُوسَّع فوق ١٠٢٤ وحدَها فلا يمسّ
+  // الجوّالَ ولا اللوحيَّ بشيء. وهذا توسيعٌ لا إعادةُ تصميم: الجداولُ
+  // تتنفّس، وترتيبُ العناصر كما هو.
+  const WIDE_CSS = "<style id=\"sq-wide\">@media (min-width:1024px){"
+    + "div[style*=\"max-width: 440px\"]{max-width:860px!important}}</style>";
+  const withWide = (src) => src.includes("id=\"sq-wide\"") ? src
+    : src.replace("</head>", `${WIDE_CSS}</head>`);
+
+  // ⚠️ وأرقامُ الكاشِ اليدويّة تتبع النسخةَ أيضًا. كانت `?v=2` ثابتةً بيدٍ
+  // في وسم كلِّ سكربت، فتعديلُ `push.js` أو `i18n.js` لا يبلغ الأجهزةَ حتى
+  // يُبدَّل الرقمُ معه — ونسيانُه لا يشتكي، يبقى الموظفُ على السكربت القديم
+  // بلا أثرٍ ظاهر. (وقع فعلًا مع `join.js`.) فصارت كلُّها من package.json.
+  const bust = (src) => src.replace(
+    /(src="\/(?:viewer|chpw|push|live|i18n)\.js)\?v=[^"]*"/g,
+    `$1?v=${config.version}"`);
+  const indexHtml = withWide(
+    withNavUrl(withSchedule(bust(stamp(fs.readFileSync(frontendPath, "utf8"))))));
   const swSource = stamp(fs.readFileSync(path.join(publicDir, "sw.js"), "utf8"));
   console.log(`📦 نسخة التطبيق المنشورة: ${config.version}`);
 

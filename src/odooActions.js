@@ -7,7 +7,8 @@
 import * as odoo from "./lib/odooClient.js";
 import { waNumber } from "./lib/whatsapp.js";
 import { userPerms, rankOf, isoDate } from "./lib/permissions.js";
-import { isTestMode, profileGateMode } from "./lib/settings.js";
+import { isTestMode, profileGateMode, generalGateOpen } from "./lib/settings.js";
+import { readAll, writeAll } from "./lib/store.js";
 import { nearestLocation } from "./lib/geo.js";
 import { NATIONALITIES } from "./lib/nationalities.js";
 import * as FX from "./fixtures.js";
@@ -102,7 +103,7 @@ async function flagOpenShift(empId, attId, checkIn) {
   try {
     const [emp] = await odoo.searchRead("hr.employee", [["id", "=", empId]], ["name"], { limit: 1 });
     const inL = localParts(checkIn);
-    const when = inL ? `${inL.date} ${inL.hhmm}` : checkIn;
+    const when = inL ? `${inL.date} ${showTime(checkIn) || inL.hhmm}` : checkIn;
     const body = `حضورك المسجَّل في ${when} ما زال مفتوحًا بلا بصمة انصراف. `
       + `ارفع طلب «تصحيح انصراف» بوقت انصرافك الفعلي ليُغلقه المسؤول — `
       + `ولن يُحتسب لك يومٌ كامل قبل إغلاقه.`;
@@ -982,6 +983,19 @@ const tzFmt = new Intl.DateTimeFormat("en-GB", {
   timeZone: WORK_TZ, hour12: false,
   year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
 });
+// ⚠️ وقتُ النصوص التي يقرؤها الموظف: اثنتا عشرةَ ساعةً بـ«ص/م» لا أربعًا
+//   وعشرين. كان الإشعارُ يقول «21:00» وشاشةُ الجدول تقول «09:00 م» للوقت
+//   نفسِه، فيظنّهما وقتين. والحسابُ الداخليُّ يبقى ٢٤ ساعةً (مفاتيحُ ومقارنات).
+const tzShowFmt = new Intl.DateTimeFormat("ar-SA-u-nu-latn", {
+  timeZone: WORK_TZ, hour: "2-digit", minute: "2-digit",
+});
+export function showTime(utc) {
+  if (!utc) return "";
+  const d = new Date(String(utc).replace(" ", "T") + "Z");
+  if (Number.isNaN(d.getTime())) return "";
+  return tzShowFmt.format(d);
+}
+
 function localParts(utc) {
   if (!utc) return null;
   // "2026-08-17 10:05:50" من أودو = UTC، وJS يحتاج صيغة ISO ليقرأها كذلك
@@ -1595,14 +1609,58 @@ const DESC_MIN = 10;
 
 function assertGeneralHasBody(params) {
   if (String(params?.category || "") !== "general") return;
-  const title = String(params?.title || "").trim();
-  const svc = String(params?.service || "").trim();
   const desc = String(params?.desc || params?.description || "").trim();
-  if (!title || title === svc || title === `طلب ${svc}`)
-    throw new Error("اكتب عنوانًا يقول ما تطلبه — لا يكفي اسمُ الخدمة.");
   if (desc.length < DESC_MIN)
     throw new Error(`اكتب تفاصيلَ طلبك (${DESC_MIN} أحرفٍ على الأقل) — `
       + "من يقرؤه لا يعرف المطلوب بلا بيان.");
+}
+
+// ⚠️ وكان العنوانُ يُشترط أن يخالف اسمَ الخدمة — والشاشةُ نفسُها هي التي
+// تملؤه باسم الخدمة! فيملأ الموظفُ النموذجَ كلَّه ثمّ يُردّ بـ«لا يكفي اسمُ
+// الخدمة» على نصٍّ لم يكتبه. والقاعدةُ لم تكن موحَّدةً أيضًا: شاشةُ الإجازة
+// تقبل العنوانَ المعبَّأ نفسَه وشاشةُ الطلب العامّ تردّه.
+//
+// فصار العنوانُ اختياريًّا في الشاشتين، والشرطُ على **الجسم** لا على العنوان
+// (وهو الذي يُعرف منه المطلوبُ أصلًا). وإذا لم يُكتب عنوانٌ يُبنى من أوّل
+// سطرٍ من التفاصيل — فتصل الموارد البشرية بعنوانٍ يقول شيئًا لا بـ«طلب عام».
+const TITLE_MAX = 200;
+export function smartTitle(params) {
+  const svc = String(params?.service || "").trim();
+  const title = String(params?.title || "").trim();
+  const meaningful = title && title !== svc && title !== `طلب ${svc}`;
+  if (meaningful) return title.slice(0, TITLE_MAX);
+  const desc = String(params?.desc || params?.description || "").trim();
+  const head = desc.split(/[\n\r.؟!]/)[0].trim();
+  if (head.length >= DESC_MIN) {
+    const cut = head.slice(0, 80);
+    return (cut.length < head.length ? cut.replace(/\s+\S*$/, "") + "…" : cut)
+      + (svc ? ` — ${svc}` : "");
+  }
+  return title || svc;
+}
+
+// ---------------------------------------------------------------------------
+// حدودُ الطول — في الخادم لا في الشاشة وحدَها.
+//
+// ⚠️ «سبب الإجازة» قبِل ٦٤١٢ حرفًا في الاختبار، فيُكتب في وصف الطلب ويُطبع
+// في نموذجٍ ورقيٍّ لا يحمله، ويُرسَل في إشعارٍ لا يحتمله. والحدُّ في الشاشة
+// حدٌّ للمهذَّب وحدَه: من يرسل بغيرها يتجاوزه.
+// ---------------------------------------------------------------------------
+const DESC_MAX = 1000;
+function assertTextLimits(params) {
+  const title = String(params?.title || "");
+  if (title.length > TITLE_MAX)
+    throw new Error(`العنوان طويل — الحدّ ${TITLE_MAX} حرفًا (كتبتَ ${title.length}).`);
+  const desc = String(params?.desc || params?.description || "");
+  if (desc.length > DESC_MAX)
+    throw new Error(`النصّ طويل — الحدّ ${DESC_MAX} حرفًا (كتبتَ ${desc.length}). `
+      + "اختصر، وأرفق ما يطول في مرفق.");
+  // وتفاصيلُ النموذج: كلُّ حقلٍ نصيٍّ بالحدّ نفسِه، ويُسمّى في الرسالة
+  walkDetails(params?.extra ?? {}, "", (label, val) => {
+    if (typeof val === "string" && val.length > DESC_MAX)
+      throw new Error(`«${label || "حقل"}» طويل — الحدّ ${DESC_MAX} حرفًا `
+        + `(كتبتَ ${val.length}).`);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -2056,13 +2114,20 @@ async function schedTaskVisible(id, empId, role) {
   const tid = Number(id);
   if (!tid) throw new Error("مهمّةٌ غير محدَّدة");
   const [t] = await odoo.searchRead("project.task",
-    [["id", "=", tid], ["sharqia_department_id", "!=", false]],
+    [["id", "=", tid]],
     ["name", "description", "stage_id", "date_deadline", "priority",
       "sharqia_department_id", "sharqia_assignee_id", "sharqia_progress",
       "sharqia_requester_id",
       "sharqia_return_note", "sharqia_assigned_on", "sharqia_priority",
       "sharqia_plan_start", "sharqia_plan_stop", "sharqia_is_late"], { limit: 1 });
-  if (!t) throw new Error("المهمّة غير موجودة");
+  // ⚠️ ولا شرطَ قسمٍ في القراءة. كان الشرطُ يُقصد به استبعادُ مهامِّ
+  //    المشاريع العاديّة، فاستبعد معها **مهمّةً أُسندت إلى موظّفٍ بلا
+  //    قسم**: تُنشأ بلا sharqia_department_id، فتُقرأ «غير موجودة» —
+  //    فتختفي عن المسنَد إليه وعن منشئها معًا، ولا يعرف أحدٌ أنها هناك.
+  //    (ظهر في فحصٍ حيّ: موظّفٌ من التسعةِ والعشرين بلا قسم.) والهويّةُ
+  //    تُعرف بحقولنا نفسِها لا بالقسم.
+  if (!t || !(t.sharqia_assignee_id || t.sharqia_requester_id
+    || t.sharqia_department_id)) throw new Error("المهمّة غير موجودة");
   const mine = (t.sharqia_assignee_id || [0])[0] === Number(empId);
   if (mine) return { task: t, mine: true, manages: false };
   // ⚠️ ومن أرسلها يراها وإن لم تُسنَد إليه: هو صاحبُ الطلب، يتابع أين
@@ -2237,9 +2302,72 @@ const actions = {
     const total = sections.reduce((s, x) => s + x.total, 0);
     const done = sections.reduce((s, x) => s + x.done, 0);
     const percent = total ? Math.floor((done / total) * 100) : 100;
-    const data = { percent, complete: done === total, sections, enforced: profileGateMode() === "block" };
+    const data = {
+      percent, complete: done === total, sections,
+      enforced: profileGateMode() === "block",
+      // الشاشةُ تمنع الإرسالَ قبل الخادم، فتحتاج أن تعرف البابَ المفتوح
+      generalOpen: generalGateOpen(),
+    };
     completionCache.set(login, { at: Date.now(), data });
     return { source: "odoo", data };
+  },
+
+  /** «بلِّغ الموارد البشرية» — ما لا يملك الموظفُ إكمالَه يُرفع إلى من يملكه.
+   *
+   *  ⚠️ أكثرُ ما ينقص الملفّات ليس بيدِ صاحبه: المديرُ المباشر والقسمُ
+   *  ورصيدُ الإجازات. فكان الموظفُ يُمنع من الطلبات بما لا يستطيع إصلاحه،
+   *  ولا سبيلَ له إلا أن يسأل شفاهًا. فصار الزرُّ يُنشئ إشعارًا باسمه عند
+   *  الموارد البشرية يسمّي الناقصَ بعينه.
+   *
+   *  ومرّةً كلَّ يوم: زرٌّ يُضغط عشرًا يُنشئ عشرةَ إشعاراتٍ فيُهمَل الكلُّ.
+   */
+  async "profile.notifyHr"(params, ctx) {
+    const login = String(ctx?.user?.login || "");
+    const empId = toEmpId(ctx?.user?.odooEmployeeId);
+    if (!login || !empId) throw new Error("حسابك غير مربوط بملفٍّ وظيفي");
+    const { data: comp } = await actions["employee.completion"]({ fresh: true }, ctx);
+    if (comp?.complete) return { sent: false, reason: "ملفك مكتمل" };
+
+    // التقسيمُ نفسُه الذي تعرضه الشاشة: ما لا يُكمله الموظف ولا يُطلب تحديثُه
+    const SELF = /توقيع|الإقرار باستلام/;
+    const ASK = /جوال|بريد|آيبان|بنك|هوية|إقامة|ميلاد|اجتماعية|جنسية/;
+    const items = (comp?.sections || []).flatMap((s) => s.missing || [])
+      .filter((m) => !SELF.test(m) && !ASK.test(m));
+    if (!items.length) return { sent: false, reason: "لا شيءَ عند الموارد البشرية" };
+
+    const PINGS = "hrPings";
+    const all = readAll(PINGS);
+    const DAY = 86400000;
+    const prev = all.find((p) => p.login === login);
+    if (prev && Date.now() - new Date(prev.at).getTime() < DAY)
+      return { sent: false, reason: "أُبلِغت اليوم", items };
+
+    return withOdoo(
+      async () => {
+        const PU = "sharqia.portal.user";
+        const hrs = await odoo.searchRead(PU,
+          [["role", "in", ["hr", "hrm", "admin"]], ["status", "=", "active"]],
+          ["id"], { limit: 20 });
+        if (!hrs.length) throw new Error("لا حسابَ موارد بشرية نشطًا لتبليغه");
+        const [emp] = await odoo.searchRead("hr.employee", [["id", "=", empId]],
+          ["name", "department_id"], { limit: 1 });
+        const who = emp?.name || ctx?.user?.name || login;
+        const dept = emp?.department_id?.[1] ? ` (${emp.department_id[1]})` : "";
+        const body = `${who}${dept}: ملفُّه مكتملٌ بنسبة ${comp.percent || 0}% — `
+          + `والناقصُ عندكم: ${items.join("، ")}.`;
+        for (const h of hrs) {
+          await odoo.create("sharqia.portal.notification", {
+            portal_user_id: h.id, ntype: "system",
+            title: "ملفُّ موظّفٍ ناقصٌ — بطلبه", body,
+          }).catch(() => {});
+        }
+        writeAll(PINGS, [{ login, at: new Date().toISOString(), items },
+          ...all.filter((p) => p.login !== login)].slice(0, 300));
+        return { sent: true, to: hrs.length, items };
+      },
+      async () => ({ sent: false, reason: "غير متاح في وضع الاختبار" }),
+      { forceLiveErrors: true }
+    );
   },
 
   // إقرار الموظف باستلام عهدته — مرةً واحدة، ولصاحبها فقط.
@@ -3144,6 +3272,7 @@ const actions = {
         await assertServiceAllowed(params, ctx);
         const owner = await resolveBeneficiary(params, ctx);
         assertGeneralHasBody(params);
+        assertTextLimits(params);
         assertContactShapes(params);
         await assertLeaveSigned(params, ctx);
         await assertAttendanceFixQuota(params, owner, ctx);
@@ -3158,7 +3287,7 @@ const actions = {
           employee_id: owner,
           category: params.category || "general",
           service: params.service,
-          title: params.title || params.service,
+          title: smartTitle(params),
           description: params.desc || params.description || "",
           priority: { "عادية": "0", "متوسطة": "1", "عاجلة": "2" }[params.priority] || "0",
           confidential: !!params.confidential,
@@ -5510,8 +5639,10 @@ const actions = {
           "sharqia_assigned_on", "sharqia_assignee_id", "sharqia_progress",
           "sharqia_requester_id", "sharqia_priority",
           "sharqia_plan_start", "sharqia_plan_stop", "sharqia_is_late"];
+        // ⚠️ المسنَدُ إليه وحدَه شرطًا: شرطُ القسم كان يُسقط مهمّةَ موظّفٍ
+        //    بلا قسمٍ من قائمة «مهامّي» — تُنشأ له ولا يراها.
         const recs = await odoo.searchRead("project.task",
-          [["sharqia_department_id", "!=", false], ["sharqia_assignee_id", "=", empId]],
+          [["sharqia_assignee_id", "=", empId]],
           cols, { limit: 200, order: "date_deadline asc, id desc" });
         // ⚠️ وما أرسلتَه إلى قسمٍ آخرَ يعود إليك: لولا ذلك لأرسل المرءُ
         //    طلبَه ثمّ لم يرَ له أثرًا — لا أنُفّذ ولا أُهمل — فيعيد
@@ -5756,6 +5887,18 @@ const actions = {
           deptId = await schedEmpDept(empId);
           if (!deptId)
             throw new Error("لا قسمَ في بطاقتك — راجع الموارد البشرية");
+          // ⚠️ واختيارٌ يسقط في صمتٍ أسوأُ من رفضٍ صريح. من دورُه في
+          //    البوابة «مدير» ولم يُربَط بقسمٍ في أودو (hr.department.
+          //    manager_id) يصل إلى هنا: فكان يختار موظّفًا من فريقه،
+          //    فتُهمَل employeeIds وتُنشأ المهمّةُ **له هو**، والشاشةُ
+          //    تقول «أُسندت». ظهر في فحصٍ حيّ: أُسندت لمديرها لا لمن
+          //    اختاره. فصار يُردّ ويُسمّى السبب.
+          const pick = Array.isArray(params.employeeIds)
+            ? params.employeeIds.map(Number).filter(Boolean) : [];
+          if (pick.some((x) => x !== Number(empId)))
+            throw new Error("الإسنادُ على غيرك لمديري الأقسام، وحسابُك غيرُ "
+              + "مربوطٍ بإدارة قسمٍ في أودو. أرسلها إلى القسم فيوزّعها مديرُه، "
+              + "أو راجع الموارد البشرية لربط إدارتك بالقسم.");
           // ولا يكتب لغيره ولو أرسل رقمًا آخر
           targets = [Number(empId)];
         }
