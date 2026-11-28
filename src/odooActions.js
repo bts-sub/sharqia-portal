@@ -1204,6 +1204,84 @@ export async function isLineManagerOf(actorEmpId, empId) {
     return false;
   }
 }
+// ---------------------------------------------------------------------------
+// من يُؤذن له بقراءة طلبٍ بعينه.
+//
+// ⚠️ الرقمُ في الرابط ليس إذنًا. كان بابُ القراءة يُفتح بالدور وحده (كلُّ من
+// يعتمد شيئًا يقرأ كلَّ شيء)، فمديرُ قسمٍ لا طلبَ له قرأ تسعةً وعشرين طلبًا
+// لموظفين لا يعرفهم بتبديل الرقم من ١ إلى ٣٠ — وفيها بلاغٌ سريٌّ وتسعةٌ
+// بمرفقات. والمنعُ في الشاشة ليس منعًا: الرقمُ يُرسل بغيرها.
+//
+// فالإذنُ أربعة أبوابٍ لا غير:
+//   ١) صاحبُ الطلب.
+//   ٢) مرافقٌ مرشَّحٌ فيه (مهمّةُ عملٍ باسمه تُبنى عليها غيبتُه).
+//   ٣) الموارد البشرية وإدارةُ النظام — وهم أصحابُ الملفّ كلِّه.
+//   ٤) معتمِدٌ في مرحلةٍ جاريةٍ أو مرحلةٍ مضت من مسار هذا الطلب بعينه:
+//      بدورِه، أو بإدارته قسمًا تُعتمد عنده المرحلة، أو بكونه المديرَ
+//      المباشرَ لصاحبه حين تكون مرحلةُ المدير في مساره.
+//
+// وما لم يأتِ من أحدها فالجوابُ «غير موجود» لا «ممنوع»: الرمزُ ٤٠٣ يُثبت
+// للمجرِّب أنّ الرقمَ صحيحٌ فيَعُدّ، و٤٠٤ لا يقول شيئًا.
+//
+// ومراحلٌ لم تبلغه بعد لا تفتح له الطلب: المالية في مسار العهدة آخرُها،
+// فلا تقرأ عهدةً ما زالت عند المدير. ومن مضت مرحلتُه يبقى قارئًا — اعتمده
+// فله أن يرجع إليه.
+// ---------------------------------------------------------------------------
+const READ_ALL_ROLES = ["hr", "hrm", "admin"];
+const READ_STAGE_ROLES = ["manager", "hr", "hrm", "finance", "it", "admin"];
+
+export async function canReadRequest(user, rec) {
+  const empId = toEmpId(user?.odooEmployeeId);
+  const role = String(user?.role || "employee");
+  const owner = Array.isArray(rec?.employee_id)
+    ? rec.employee_id[0] : toEmpId(rec?.employee_id);
+
+  if (empId && owner && owner === empId) return true;                 // ١
+  const comp = Array.isArray(rec?.companion_ids) ? rec.companion_ids : [];
+  if (empId && comp.includes(empId)) return true;                     // ٢
+  if (READ_ALL_ROLES.includes(role)) return true;                     // ٣
+  // ومديرُ المرافق ينتظر اعتمادَ انتدابِ موظفه، فالطلبُ في صندوقه وليس هو
+  // مديرَ صاحبِ الطلب — قراءةٌ واحدةٌ للمهمّات وحدَها، لا لكلِّ طلب.
+  if (empId && comp.length && rec?.id) {
+    const [ln] = await odoo.searchRead("sharqia.portal.mission.companion",
+      [["request_id", "=", rec.id], ["manager_id", "=", empId]], ["id"], { limit: 1 });
+    if (ln) return true;
+  }
+  if (!READ_STAGE_ROLES.includes(role) || !empId) return false;
+
+  // بابُ الاعتماد المقصور يقصر القراءةَ معه: من لا يعتمد بابَ «الإجازات»
+  // لا يقرأ طلباتها. وفارغٌ = بلا قصر، وهو الأصل.
+  const cats = await approveCategoriesFor(user?.login);
+  if (cats.length && rec?.category && !cats.includes(rec.category)) return false;
+
+  const flow = flowFor(rec?.category, rec?.service, comp.length > 0);
+  const state = String(rec?.state || "");
+  const here = state === "submitted" ? 0 : flow.indexOf(state);
+  // مغلقٌ: مسارُه كلُّه مضى. ومرحلةٌ لا نعرفها: أضيقُ الاحتمالين — الأولى.
+  const seen = CLOSED_STATES.includes(state) ? flow
+    : flow.slice(0, (here < 0 ? 0 : here) + 1);
+  const stages = new Set(seen.filter((s) => s !== "done" && s !== "employee"));
+
+  if (role !== "manager" && stages.has(role)) return true;
+  if (stages.has("manager") && await isLineManagerOf(empId, owner)) return true;
+  // قراءةٌ واحدةٌ للمراحل التي يملكها بإدارته، لا قراءةٌ لكلِّ مرحلة
+  const dept = await ownedStagesByDepartment(empId);
+  for (const s of stages) if (dept.has(s)) return true;
+  return false;
+}
+
+/** يقرأ الطلبَ من أودو ويفحص الإذن — أو يرمي «غير موجود». */
+export async function readRequestIfAllowed(user, id, extraFields = []) {
+  const num = /^\d+$/.test(String(id || "")) ? Number(id) : null;
+  const domain = num ? [["id", "=", num]] : [["name", "=", String(id || "")]];
+  const fields = [...new Set(["employee_id", "category", "service", "state",
+    "name", "confidential", "companion_ids", ...extraFields])];
+  const [rec] = await odoo.searchRead("sharqia.portal.request", domain, fields,
+    { limit: 1 });
+  if (!rec) return null;
+  return (await canReadRequest(user, rec)) ? rec : null;
+}
+
 
 export async function managerStageIsVacant(empId) {
   const id = toEmpId(empId);
@@ -2210,13 +2288,10 @@ const actions = {
       async () => {
         // الطلب يجب أن يكون للموظف نفسه أو ضمن ما يحق له الاطلاع عليه؛
         // بدون هذا يعلّق أي موظف على طلب أي زميل بمجرد تخمين الرقم.
-        const rec = (await odoo.searchRead("sharqia.portal.request",
-          [["id", "=", id]], ["employee_id", "name", "state"], { limit: 1 }))[0];
+        // ⚠️ وبالإذن لا بالدور: «مديرٌ» كان يكفي للتعليق على طلب أيِّ موظّف،
+        //    والتعليقُ يصل متابعي الطلب ويبقى في محادثته.
+        const rec = await readRequestIfAllowed(ctx?.user, id);
         if (!rec) throw new Error("الطلب غير موجود في أودو");
-        const owner = rec.employee_id?.[0] || null;
-        const privileged = ["manager", "hr", "finance", "it", "admin"].includes(ctx?.user?.role);
-        if (!privileged && owner !== empId)
-          throw new Error("لا تملك صلاحية التعليق على هذا الطلب");
 
         const author = ctx?.user?.name || ctx?.user?.login || "موظف";
         // post_app_comment في الأدون يبني الجسم كـ Markup. لا نرسل HTML من هنا:
@@ -2404,7 +2479,20 @@ const actions = {
 
   // إجازات الموظف — كل الحالات أو المعتمدة فقط (onlyApproved)
   async "leave.list"(params, ctx) {
-    const empId = toEmpId(params?.employeeId) || ctx?.user?.odooEmployeeId;
+    const asked = toEmpId(params?.employeeId);
+    const self = toEmpId(ctx?.user?.odooEmployeeId);
+    const role = String(ctx?.user?.role || "employee");
+    const empId = asked || ctx?.user?.odooEmployeeId;
+    // ⚠️ سجلُّ إجازات غيرِك بسلسلة الإدارة لا بالدور: كان `employeeId=42`
+    // يُقبل من كلِّ من يحمل «مدير»، فيقرأ مديرُ قسمٍ إجازاتِ موظفٍ في قسمٍ
+    // آخر — وفيها الإجازاتُ المرضية وأسبابُها.
+    //   والفحصُ خارج withOdoo: ما يُرمى داخلَه يُبتلع ويُردُّ «قائمةٌ فارغة»،
+    //   فلا تُفرَّق سياسةُ منعٍ من انقطاعِ أودو — ولا يعرف الطالبُ لِمَ مُنع.
+    if (asked && self && asked !== self) {
+      const allow = ["hr", "hrm", "admin"].includes(role)
+        || (role === "manager" && await isLineManagerOf(self, asked));
+      if (!allow) throw new Error("سجلُّ إجازات هذا الموظف ليس لك");
+    }
     return withOdoo(
       async () => {
         if (!empId) throw new Error("المستخدم غير مربوط بموظف في Odoo");
@@ -3317,16 +3405,16 @@ const actions = {
     return withOdoo(
       async () => {
         const domain = numeric ? [["id", "=", numeric]] : [["name", "=", raw]];
-        // موظف عادي لا يقرأ طلب غيره — إلا مهمّةً هو مرافقٌ فيها.
-        //   ⚠️ المرافق يصله إشعار «أنت ضمن مهمّة عمل» فيفتحه، فكان يُردّ
-        //   بـ«الطلب غير موجود»: اسمه في الطلب ولا يُؤذن له بقراءته.
-        if (params?.scope !== "all" && empId) {
-          domain.push("|", ["employee_id", "=", empId],
-            ["companion_ids", "in", [empId]]);
-        }
+        // ⚠️ النطاقُ لا يأتي من العميل. كان `scope=all` يُرسله الخادمُ لكلِّ
+        // دورٍ يعتمد شيئًا، فيُلغي شرطَ الملكية ويفتح كلَّ طلبٍ في المنشأة
+        // لمن بدّل الرقم. والإذنُ الآن يُحسَب من الطلب نفسِه بعد قراءته:
+        // صاحبُه، أو مرافقٌ فيه، أو الموارد البشرية، أو معتمِدٌ في مرحلةٍ
+        // جاريةٍ أو مضت — وما عدا ذلك «غير موجود».
+        //   (والمرافقُ يصله إشعارُ «أنت ضمن مهمّة عمل» فيفتحه، فلا يُحجب.)
         const fields = await requestReadFields();
         const recs = await odoo.searchRead("sharqia.portal.request", domain, fields, { limit: 1 });
         if (!recs.length) return null;
+        if (!(await canReadRequest(ctx?.user, recs[0]))) return null;
         const owner = recs[0].employee_id?.[0];
         let mgrVacant = false;
         try { mgrVacant = (await managerVacancy([owner])).get(owner) === true; }
@@ -3823,18 +3911,13 @@ const actions = {
           throw new Error("هذا المرفق غير متاح عبر التطبيق");
         }
 
-        if (!["hr", "finance", "it", "admin"].includes(role)) {
-          const owner = await odoo.searchRead("sharqia.portal.request",
-            [["id", "=", a.res_id]], ["employee_id"], { limit: 1 });
-          const ownerEmp = owner[0]?.employee_id?.[0];
-          let allowed = ownerEmp === empId;
-          if (!allowed && role === "manager" && empId) {
-            const sub = await odoo.searchRead("hr.employee",
-              [["id", "=", ownerEmp], ["parent_id", "=", empId]], ["id"], { limit: 1 });
-            allowed = sub.length > 0;
-          }
-          if (!allowed) throw new Error("لا تملك صلاحية فتح هذا المرفق");
-        }
+        // ⚠️ إذنُ المرفق هو إذنُ طلبه نفسِه، لا إذنٌ ثانٍ أوسعُ منه: كان
+        // الدورُ وحده يفتحه — «مالية» أو «تقنية» تفتح مرفقَ أيِّ طلبٍ في
+        // المنشأة — والمديرُ يفتح مرفقَ أيِّ مرؤوسٍ ولو لم يكن في مسار طلبه.
+        // وتسعةٌ من الطلبات التي قُرئت بتبديل الرقم كانت بمرفقات.
+        if (!["hr", "hrm", "admin"].includes(role)
+          && !(await readRequestIfAllowed(ctx?.user, a.res_id)))
+          throw new Error("لا تملك صلاحية فتح هذا المرفق");
         return { name: a.name, mimetype: a.mimetype || "application/octet-stream", base64: a.datas };
       },
       async () => { throw new Error("المرفقات غير متاحة في وضع الاختبار"); },
@@ -4493,12 +4576,10 @@ const actions = {
     return withOdoo(
       async () => {
         if (!id) throw new Error("معرّف الطلب مطلوب");
-        const [req] = await odoo.searchRead("sharqia.portal.request",
-          [["id", "=", id]], ["employee_id"], { limit: 1 });
+        // ⚠️ بالإذن لا بالدور: كان كلُّ من يحمل «مدير» أو «مالية» يفتح مستندَ
+        // أيِّ طلبٍ في المنشأة برقمه — ومستندُ الطلب خطابٌ رسميّ قد يحمل راتبًا.
+        const req = await readRequestIfAllowed(ctx?.user, id);
         if (!req) throw new Error("الطلب غير موجود");
-        const mine = req.employee_id?.[0] === empId;
-        if (!mine && !["hr", "admin", "manager", "finance"].includes(role))
-          throw new Error("هذا الطلب ليس لك");
         const [lt] = await odoo.searchRead("sharqia.portal.letter",
           [["request_id", "=", id]], ["pdf_file", "pdf_name"],
           { limit: 1, order: "id desc" });
