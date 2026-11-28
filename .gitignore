@@ -19,3 +19,5 @@ ai-agent/node_modules/
 ai-agent/web/node_modules/
 ai-agent/data/
 ai-agent/.env
+# تقاريرُ بياناتِ موظفين — شخصيّةٌ ولا تُرفع إلى GitHub
+_reports/

@@ -1283,6 +1283,26 @@ export async function readRequestIfAllowed(user, id, extraFields = []) {
 }
 
 
+// شركةُ الموظف — تُقرأ مرّةً وتبقى. وهي لا تتبدّل في عمر الجلسة، ونداءُ
+// أنواع الإجازات يجري في كلِّ إقلاعٍ للشاشة فلا يُحمَّل قراءةً زائدة.
+const empCompany = new Map();
+export async function employeeCompany(empId) {
+  const id = toEmpId(empId);
+  if (!id) return 0;
+  if (empCompany.has(id)) return empCompany.get(id);
+  let company = 0;
+  try {
+    const [e] = await odoo.searchRead("hr.employee", [["id", "=", id]],
+      ["company_id"], { limit: 1 });
+    company = e?.company_id?.[0] || 0;
+  } catch (e) {
+    console.warn("⚠️ تعذّرت قراءة شركة الموظف:", e.message);
+    return 0;                       // بلا شركةٍ = بلا قصرٍ، لا قائمةٌ فارغة
+  }
+  empCompany.set(id, company);
+  return company;
+}
+
 export async function managerStageIsVacant(empId) {
   const id = toEmpId(empId);
   if (!id) return true;
@@ -2734,20 +2754,31 @@ const actions = {
   //   requiresAllocation: هل يستهلك هذا النوع رصيدًا مخصَّصًا؟ بدونه كانت
   //   شاشة الطلب تقارن أيام أي إجازة برصيد الإجازة السنوية، فتُحذّر «الرصيد
   //   غير كافٍ» على إجازة دراسية أو مرضية — وهي لا تُخصم من رصيد أصلًا.
-  async "leaveType.list"() {
+  async "leaveType.list"(params, ctx) {
+    const empId = toEmpId(ctx?.user?.odooEmployeeId);
     return withOdoo(
       async () => {
         const fields = await availableFields("hr.leave.type",
           ["name", "requires_allocation", "leave_validation_type",
-            "sharqia_max_days"]);
-        const recs = await odoo.searchRead("hr.leave.type", [], fields, { limit: 100 });
+            "sharqia_max_days", "company_id"]);
+        // ⚠️ النشطُ المعتمدُ لشركة الموظف وحدَه. كانت القائمةُ تُقرأ بلا نطاقٍ
+        // فتردّ خمسةً وثمانين نوعًا — فيها أنواعُ توطينٍ لبلادٍ أخرى (HK وID
+        // وPL وIMSS) و«Strike»، وثلاثةُ «Maternity Leave» واثنا «Hajj Leave».
+        // فيختار الموظفُ من قائمةٍ أكثرُها لا يخصّه، وتسعةُ أسماءٍ منها مكرَّرة
+        // لا يُفرَّق بينها. (والأرشفةُ تُنقّي القاعدةَ، وهذا يحرس الشاشةَ ولو
+        // عاد أحدٌ فأعاد تنشيط نوعٍ أجنبيّ.)
+        const domain = [["active", "=", true]];
+        const company = empId ? await employeeCompany(empId) : 0;
+        if (company && fields.includes("company_id"))
+          domain.push("|", ["company_id", "=", false], ["company_id", "=", company]);
+        const recs = await odoo.searchRead("hr.leave.type", domain, fields, { limit: 100 });
         return {
           records: recs.map((r) => ({
             id: r.id, name: r.name,
             requiresAllocation: r.requires_allocation === true,
             validation: r.leave_validation_type || "",
-            // Ø³ÙÙ Ø§ÙØ£ÙØ§Ù ÙØµÙ Ø§ÙØªØ·Ø¨ÙÙ ÙÙÙÙØ¹ Ø§ÙØ·ÙØ¨ ÙØ¨Ù Ø¥Ø±Ø³Ø§ÙÙ. ÙØ§ÙØ­Ø¯Ù ÙÙØ³Ù
-            // ÙÙØ±ÙØ¶ ÙÙ Ø£ÙØ¯ÙØ ÙØ§ÙÙØ§Ø¬ÙØ© ØªÙØ­Ø³ÙÙ Ø§ÙØªØ¬Ø±Ø¨Ø© ÙÙØ§ ØªØ­Ø±Ø³ ÙØ­Ø¯ÙØ§.
+            // سقفُ أيام النوع يصل الشاشةَ لتمنع الطلبَ قبل إرساله. والحدُ
+            // نفسُه مفروضٌ في أودو — فالشاشةُ تُحسِن التجربة ولا تحرس وحدَها.
             maxDays: Number(r.sharqia_max_days || 0),
           })),
         };
