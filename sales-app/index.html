@@ -1306,7 +1306,12 @@
   }
 
   // ════════════ العملاء ════════════
-  function openCustomerPicker(){
+  // onPick(c): لغير سلة الطلب (فاتورة سائحٍ بعد الدفع). وبلا onPick (أو حدث النقر) يصير عميل السلة
+  function pickedCustomer(onPick, c){
+    if (typeof onPick === "function") return onPick(c);
+    customer = c; renderCust();
+  }
+  function openCustomerPicker(onPick){
     var ov = sheet("اختر العميل",
       '<div class="search"><div class="field">' + ICON.search + '<input id="cq" placeholder="ابحث بالاسم أو الجوال"></div></div>'
       + (can("create_customer") ? '<button class="btn soft" id="newCust" style="margin-bottom:12px">' + ICON.plus + ' عميل جديد</button>' : '')
@@ -1318,10 +1323,10 @@
           + '<div class="muted num" dir="ltr" style="text-align:right">' + esc(c.phone || "") + (c.city ? " · " + esc(c.city) : "") + '</div></div></div>';
       }).join("") + '</div>' : '<div class="empty"><b>لا نتائج</b>' + (can("create_customer") ? "أضفه كعميل جديد." : "") + '</div>';
       $$("[data-ci]", ov).forEach(function(el){ el.onclick = function(){ var c = rows[+el.getAttribute("data-ci")];
-        customer = {id: c.id, name: c.name, phone: c.phone}; ov.remove(); renderCust(); }; });
+        ov.remove(); pickedCustomer(onPick, {id: c.id, name: c.name, phone: c.phone}); }; });
     }).catch(function(e){ $("#cres", ov).innerHTML = '<div class="empty">' + esc(e.message) + '</div>'; }); }
     $("#cq", ov).oninput = function(){ clearTimeout(t); var v = this.value; t = setTimeout(function(){ load(v); }, 300); };
-    if ($("#newCust", ov)) $("#newCust", ov).onclick = function(){ ov.remove(); openNewCustomer(); };
+    if ($("#newCust", ov)) $("#newCust", ov).onclick = function(){ ov.remove(); openNewCustomer(onPick); };
     load("");
   }
   // ════════════ دولة الجوال ════════════
@@ -1423,7 +1428,7 @@
       + '<input id="p" dir="ltr" inputmode="tel" autocomplete="tel-national" placeholder="' + (c.dial === "966" ? "5xxxxxxxx" : "رقم الجوال") + '"></div>';
   }
 
-  function openNewCustomer(){
+  function openNewCustomer(onPick){
     var pass = null;     // ما قُرئ من الجواز
     var cc = COUNTRIES[0];   // دولة الجوال: السعودية افتراضيًا
     var ov = sheet("عميل جديد",
@@ -1464,7 +1469,7 @@
       if (pass){ body.passport_no = pass.passport_no; body.nationality = pass.nationality; body.birthdate = pass.birthdate;
         body.passport_expiry = pass.passport_expiry; body.gender = pass.gender; }
       api("/customers", {method: "POST", body: body})
-        .then(function(d){ customer = {id: d.id, name: d.name, phone: d.phone || body.phone}; ov.remove(); renderCust(); toast(d.existing ? "العميل مسجَّل من قبل — اختير" : "أُضيف العميل"); })
+        .then(function(d){ ov.remove(); pickedCustomer(onPick, {id: d.id, name: d.name, phone: d.phone || body.phone}); toast(d.existing ? "العميل مسجَّل من قبل — اختير" : "أُضيف العميل"); })
         .catch(function(e){ toast(e.message); $("#save", ov).disabled = false; });
     };
   }
@@ -2908,7 +2913,7 @@
       : o.code && o.state === "cashier" ? '<div class="card dcode"><div class="grow"><b>كود العميل</b><div class="muted">قُله للعميل: '
         + (o.kind === "exchange" ? "استبداله" : o.kind === "return" ? "مرتجعه" : "طلبه") + ' عند الكاشير' + (o.ticket ? ' برقم ' + esc(o.ticket) : '') + '.</div></div><b class="num">' + o.code + '</b></div>'
       // المرتجع والاستبدال: الكود يبقى بعد الدفع أيضًا ليُراجَع به
-      : o.code && o.kind && o.state === "paid" ? '<div class="card dcode"><div class="grow"><b>كود العميل</b><div class="muted">كود '
+      : o.code && (o.kind === "return" || o.kind === "exchange") && o.state === "paid" ?'<div class="card dcode"><div class="grow"><b>كود العميل</b><div class="muted">كود '
         + (o.kind === "exchange" ? "الاستبدال" : "المرتجع") + (o.ticket ? ' · رقم الكاشير ' + esc(o.ticket) : '') + '.</div></div><b class="num">' + o.code + '</b></div>' : '')
       + (o.locked_by ? '<div class="note">مفتوح الآن عند ' + esc(o.locked_by) + ' — للعرض فقط حتى ينتهي.</div>' : '')
       + (o.state === "cashier" ? '<div class="note">عند كاشير ' + esc(o.cashier) + ' — يظهر في طلبات نقطة البيع برقم ' + esc(o.ticket) + '.</div>' : '')
@@ -2921,6 +2926,9 @@
           ? '<div class="lbl">رقم نموذج Global Blue</div><div class="row"><input id="tfForm" dir="ltr" style="text-align:right" autocomplete="off" placeholder="رقم النموذج" value="' + esc(o.tax_free_form) + '">'
             + '<button class="btn gold sm" id="tfSave">حفظ</button></div><div class="muted" style="margin-top:6px">يُطبع في الإيصال ويظهر في تقرير مبيعات السياح في أودو.</div>'
           : '<div class="muted">بعد الدفع: أصدِر نموذج Global Blue للعميل، واكتب رقمه هنا فيُطبع في الإيصال.</div>') + '</div>' : '')
+      // السائح يطلب استرداد الضريبة بعدما دفع عند الكاشير
+      + (can2.tax_free_after ? '<div class="card"><div class="h2">العميل سائح؟</div><div class="muted" style="margin-bottom:10px">لو طلب استرداد الضريبة (Global Blue) بعد ما دفع: حوّلها لفاتورة سائح، وبعدها اكتب رقم النموذج واطبع الإيصال من جديد.</div>'
+        + '<button class="btn soft" id="aTaxFree">' + ICON.id + ' تحويلها لفاتورة سائح (Tax Free)</button></div>' : '')
       + (o.staff ? staffCardHtml(o) : '')
       + (can2.staff_hr ? '<button class="btn gold" id="aStaffHr" style="margin-bottom:10px">' + ICON.user + ' إرسال للموارد البشرية (سلفة)</button>' : '')
       + (can2.receive ? '<button class="btn gold" id="aRecv" style="margin-bottom:10px">' + ICON.check + ' استلام الطلب</button>' : '')
@@ -2947,9 +2955,52 @@
     if ($("#aPrint")) $("#aPrint").onclick = function(){ openReceipt(o); };
     if ($("#tfSave")) $("#tfSave").onclick = function(){
       orderAction(api("/pos-orders/" + o.id + "/tax-free-form", {method: "POST", body: {form: $("#tfForm").value}}), "حُفظ رقم النموذج").then(again, function(){}); };
+    if ($("#aTaxFree")) $("#aTaxFree").onclick = function(){ openTaxFreeAfter(o, again); };
     if ($("#aCancel")) $("#aCancel").onclick = function(){
       var reason = prompt("سبب الإلغاء (اختياري):", ""); if (reason === null) return;
       orderAction(api("/pos-orders/" + o.id + "/cancel", {method: "POST", body: {reason: reason}}), "أُلغي الطلب").then(again, function(){}); };
+  }
+  // السائح يطلب استرداد الضريبة بعدما دفع: عميلها من جوازه (يُختار إن دفع باسم غيره) وباركود Global Blue إن عرضه،
+  // فتصير فاتورة سائح بنفس شروطها قبل الدفع، ثم يُكتب رقم النموذج ويُطبع الإيصال من جديد. st: ما اختير قبل مسح الباركود
+  // (الماسح يغلق النوافذ فتُفتح من جديد بما فيها).
+  function openTaxFreeAfter(o, done, st){
+    st = st || {customer: o.partner ? {id: o.partner.id, name: o.partner.name, phone: o.partner.phone} : null, gb: ""};
+    var ov = sheet("فاتورة سائح (Tax Free)", '<div class="muted" style="margin-bottom:12px">فاتورة ' + esc(o.name) + ' · ' + money(o.amount) + '</div>'
+      + '<div id="taCust"></div><div id="taInfo" class="muted" style="margin:10px 0 14px"></div>'
+      + '<div class="lbl">باركود تطبيق Global Blue (اختياري)</div>'
+      + '<div class="row" style="margin-bottom:16px"><input id="taGb" dir="ltr" inputmode="numeric" style="text-align:right" placeholder="3086…" autocomplete="off" value="' + esc(st.gb) + '">'
+      + '<button class="icon-btn" id="taScan" aria-label="مسح باركود Global Blue">' + ICON.scan + '</button></div>'
+      + '<button class="btn gold" id="taGo">' + ICON.check + ' تحويلها لفاتورة سائح</button>');
+    var go = $("#taGo", ov);
+    function render(){
+      var c = st.customer, info = $("#taInfo", ov);
+      $("#taCust", ov).innerHTML = c ? '<div class="row"><div class="avatar">' + esc(initials(c.name)) + '</div><div class="grow"><div style="font-weight:800">' + esc(c.name) + '</div>'
+          + '<div class="muted num" dir="ltr" style="text-align:right">' + esc(c.phone || "بلا جوال") + '</div></div><button class="btn soft sm" id="taPick">تغيير</button></div>'
+        : '<button class="btn soft" id="taPick" style="border-style:dashed;padding:18px">' + ICON.user + ' اختر السائح أو أضفه من جوازه</button>';
+      $("#taPick", ov).onclick = function(){ openCustomerPicker(function(n){ st.customer = n; render(); }); };
+      go.disabled = true;
+      if (!c){ info.innerHTML = '<span style="color:var(--bad)">اختر العميل من جوازه (قراءة الجواز بالكاميرا).</span>'; return; }
+      info.textContent = "يتحقق من الجواز…";
+      api("/customers/" + c.id + "/tourist").then(function(t){
+        if (st.customer !== c) return;
+        var low = t.ok && o.amount < t.minimum;
+        info.innerHTML = !t.ok ? '<span style="color:var(--bad)">' + t.problems.map(esc).join(" ") + '</span>'
+          : low ? '<span style="color:var(--bad)">أقل فاتورة لاسترداد الضريبة ' + money(t.minimum) + ' شاملة الضريبة.</span>'
+          : '<span style="color:var(--good)">✓ مؤهّل: جواز ' + esc(t.nationality) + ' ‎…' + esc(t.passport) + '</span>';
+        go.disabled = !t.ok || low;
+      }).catch(function(e){ if (st.customer === c){ info.textContent = e.message; go.disabled = false; } });
+    }
+    $("#taGb", ov).oninput = function(){ st.gb = this.value.trim(); };
+    $("#taScan", ov).onclick = function(){
+      openCodeScanner("امسح باركود Global Blue", "وجّه الكاميرا لباركود صفحة Profile في تطبيق Global Blue عند العميل",
+        function(code){ st.gb = code; openTaxFreeAfter(o, done, st); });
+    };
+    go.onclick = function(){
+      go.disabled = true;
+      orderAction(api("/pos-orders/" + o.id + "/tax-free", {method: "POST", body: {partner_id: st.customer.id, gb_shopper_id: st.gb}}),
+        "صارت فاتورة سائح — اكتب رقم نموذج Global Blue").then(function(n){ ov.remove(); done(n); }, function(){ go.disabled = false; });
+    };
+    render();
   }
   // إيصال الكاشير نفسه كما يبنيه أودو (إيصال العباءة الشرقية): معاينة، ثم طباعة الإيصال وحده
   function openReceipt(o){

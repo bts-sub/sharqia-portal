@@ -452,6 +452,12 @@ r.get("/api/sales/customers/:id/tourist", run(async (req, res) => {
 r.post("/api/sales/pos-orders/:id/tax-free-form", run(async (req, res) => {
   res.json(await execKw(APP, "app_order_tax_free_form", [req.appToken, num(req.params.id), String((req.body || {}).form || "").slice(0, 64)]));
 }));
+// السائح يطلب استرداد الضريبة بعدما دفع عند الكاشير: تصير فاتورته فاتورة سائح بعميلها من جوازه
+r.post("/api/sales/pos-orders/:id/tax-free", run(async (req, res) => {
+  const b = req.body || {};
+  res.json(await execKw(APP, "app_order_tax_free_after", [req.appToken, num(req.params.id), num(b.partner_id) || false,
+    String(b.gb_shopper_id || "").trim().slice(0, 64)]));
+}));
 // عميلٌ بدأ طلبه مع زميل: يفتحه الموظف بكوده اليومي أو بجواله فينتقل إليه ويكمل عليه
 r.post("/api/sales/pos-orders/claim", run(async (req, res) => {
   res.json(await execKw(APP, "app_order_claim", [req.appToken, String((req.body || {}).key || "")]));
