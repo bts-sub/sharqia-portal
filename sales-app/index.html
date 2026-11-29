@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <script>try{var t=localStorage.getItem("salesTheme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
-<script src="/static/i18n-dict.js?v=3.101.0"></script>
+<script src="/static/i18n-dict.js?v=3.125.0"></script>
 <script src="/static/i18n.js?v=3.101.0"></script>
 <title>مبيعات بيت العباءة الشرقية</title>
 <meta name="description" content="فواتير ولينكات دفع ماي فاتورة بالمنتجات — موصّل بأودو." />
@@ -378,6 +378,14 @@
   .mgr-bar button .i{width:16px;height:16px}
   .mgr-bar button.on{background:var(--navy);color:#F3D97A;border-color:var(--navy)}
   .mgr-bar .dot{width:8px;height:8px;border-radius:50%;background:var(--good);box-shadow:0 0 0 3px var(--good-soft)}
+  /* فروعٌ في أكثر من مدينة: الصف الأول المدن، والمفتوحة منها فروعها في صفٍّ تحته */
+  .mgr-bar button small{font-size:11px;font-weight:800;min-width:20px;padding:1px 6px;border-radius:999px;background:var(--surface2);color:var(--sub)}
+  .mgr-bar button.on small{background:rgba(243,217,122,.18);color:#F3D97A}
+  .mgr-bar.sub{margin-top:-4px;padding-top:0}
+  .mgr-bar.sub button{padding:7px 13px;font-size:12.5px;box-shadow:none;background:var(--surface2)}
+  .mgr-bar.sub button.on{background:var(--navy);color:#F3D97A}
+  .br-city{cursor:pointer;background:none;border:none;font:inherit;color:inherit;width:calc(100% - 4px);text-align:start;padding:0}
+  .br-city span{margin-inline-start:auto;font-size:12.5px}
   .ov-total{margin-top:12px;position:relative;z-index:1;display:flex;flex-direction:column;gap:2px}
   .ov-total span{font-size:12.5px;opacity:.78}
   .ov-total b{font-size:30px;font-weight:800;color:#F3D97A;line-height:1.2}
@@ -2101,22 +2109,57 @@
   var mgrScope = "all", mgrPeriod = "today";
   try { mgrScope = localStorage.getItem("salesMgrScope") || "all"; } catch(e){}
   function setMgrScope(v){ mgrScope = v; try { localStorage.setItem("salesMgrScope", v); } catch(e){} }
+  // فروعٌ في أكثر من مدينة («المدينة» لكل نقطة بيعٍ في أودو): الشريط «كل الفروع» ثم مدنها («فروع مكة»، «فروع المدينة»)،
+  // والمدينة تفتح فروعها وحدها في صفٍّ تحته ولوحتها مبيعاتها وحدها (mgrScope = "city:<المدينة>"). ومدينةٌ واحدة أو بلا
+  // مدن: الشريط كما كان، فرعًا فرعًا. الفرع بلا مدينة بين مدنٍ تحت «فروع أخرى».
+  function branchCity(b){ return String((b && b.city) || "").trim(); }
+  function mgrCities(){
+    var n = {};
+    (me.branches || []).forEach(function(b){ var c = branchCity(b); n[c] = (n[c] || 0) + 1; });
+    var cities = Object.keys(n);
+    if (cities.length < 2) return [];
+    // الأكثر فروعًا أولًا، و«فروع أخرى» آخرها
+    return cities.sort(function(a, b){ return (a === "") - (b === "") || n[b] - n[a] || a.localeCompare(b, "ar"); });
+  }
+  function cityLabel(c){ return c ? "فروع " + c : "فروع أخرى"; }
+  // المدينة التي تُعرض لوحتها (null: «كل الفروع» أو فرع)
+  function mgrScopeCity(){
+    if (mgrScope.indexOf("city:") !== 0) return null;
+    var c = mgrScope.slice(5);
+    return mgrCities().indexOf(c) >= 0 ? c : null;
+  }
+  // المدينة المفتوحة في الشريط: المختارة، أو مدينة الفرع الذي يعمل فيه داخله
+  function mgrOpenCity(){
+    var c = mgrScopeCity();
+    if (c !== null || mgrScope !== "branch" || !mgrCities().length) return c;
+    var cur = (me.branches || []).filter(function(b){ return me.pos && b.id === me.pos.id; })[0];
+    return cur ? branchCity(cur) : null;
+  }
   function mgrBarHtml(){
-    var cur = me.pos && me.pos.id;
-    return '<div class="mgr-bar" id="mgrBar"><button data-mb="all" class="' + (mgrScope === "all" ? "on" : "") + '">' + ICON.store + ' كل الفروع</button>'
-      + (me.branches || []).map(function(b){
-        return '<button data-mb="' + b.id + '" class="' + (mgrScope !== "all" && b.id === cur ? "on" : "") + '">'
-          + (b.id === cur ? '<i class="dot" title="تعمل فيه"></i>' : '') + esc(b.name) + '</button>';
-      }).join("") + '</div>';
+    var cur = me.pos && me.pos.id, all = me.branches || [], cities = mgrCities(), open = mgrOpenCity();
+    var chip = function(b){
+      return '<button data-mb="' + b.id + '" class="' + (mgrScope === "branch" && b.id === cur ? "on" : "") + '">'
+        + (b.id === cur ? '<i class="dot" title="تعمل فيه"></i>' : '') + esc(b.name) + '</button>';
+    };
+    var head = '<div class="mgr-bar" id="mgrBar"><button data-mb="all" class="' + (mgrScope === "all" ? "on" : "") + '">' + ICON.store + ' كل الفروع</button>';
+    if (!cities.length) return head + all.map(chip).join("") + '</div>';
+    return head + cities.map(function(c){
+        var n = all.filter(function(b){ return branchCity(b) === c; }).length;
+        return '<button data-mc="' + esc(c) + '" class="' + (open === c ? "on" : "") + '">' + esc(cityLabel(c)) + ' <small class="num">' + n + '</small></button>';
+      }).join("") + '</div>'
+      + (open !== null ? '<div class="mgr-bar sub" id="mgrSub">'
+        + all.filter(function(b){ return branchCity(b) === open; }).map(chip).join("") + '</div>' : '');
   }
   function wireMgrBar(){
-    var bar = $("#mgrBar"); if (!bar) return;
-    $$("[data-mb]", bar).forEach(function(b){ b.onclick = function(){
+    $$("[data-mb]", main).forEach(function(b){ b.onclick = function(){
       var v = b.getAttribute("data-mb");
       if (v === "all"){ setMgrScope("all"); screenHome(); } else enterBranch(+v);
     }; });
-    var on = $(".on", bar);
-    if (on) bar.scrollLeft += on.getBoundingClientRect().left - bar.getBoundingClientRect().left - (bar.clientWidth - on.offsetWidth) / 2;
+    $$("[data-mc]", main).forEach(function(b){ b.onclick = function(){ setMgrScope("city:" + b.getAttribute("data-mc")); screenHome(); }; });
+    $$(".mgr-bar", main).forEach(function(bar){
+      var on = $(".on", bar);
+      if (on) bar.scrollLeft += on.getBoundingClientRect().left - bar.getBoundingClientRect().left - (bar.clientWidth - on.offsetWidth) / 2;
+    });
   }
   // دخول فرع: يصير الفرع الذي يعمل فيه (تُفرَّغ السلة: منتجات فرعٍ آخر)، وطلباته المفتوحة في الفرع السابق لزملائه
   function enterBranch(id){
@@ -2130,6 +2173,8 @@
   }
   function screenOverview(){
     view = {name: "dash", user: null}; setNav("dash"); updateCartUI();
+    var city = mgrScopeCity();
+    if (city === null && mgrScope !== "all") setMgrScope("all");    // مدينةٌ لم تعد بين فروعه
     var req = ++homeReq, live = function(){ return req === homeReq && view.name === "dash" && !view.user; };
     var day = new Date().toLocaleDateString(LOC, {weekday: "long"});
     var skel = '<div class="card br-card"><div class="skel" style="height:18px;width:45%"></div><div class="skel" style="height:26px;width:60%;margin-top:12px"></div>'
@@ -2138,7 +2183,8 @@
       + '<div class="home-hero"><div class="row" style="align-items:flex-start;position:relative;z-index:1"><div class="grow">'
       + '<div class="hi">' + (new Date().getHours() < 12 ? "صباح الخير" : "مساء الخير") + ' · ' + esc(day) + '</div>'
       + '<div class="who ellip">' + esc(String(me.name || "").trim().split(/\s+/)[0]) + '</div>'
-      + '<div class="tags"><span>' + ROLE.manager + '</span><span>' + (me.branches || []).length + ' فروع</span></div></div>'
+      + '<div class="tags"><span>' + ROLE.manager + '</span><span>' + (city !== null ? esc(cityLabel(city)) + ' · ' : '')
+      + (me.branches || []).filter(function(b){ return city === null || branchCity(b) === city; }).length + ' فروع</span></div></div>'
       + '<button class="icon-btn" id="rf" aria-label="تحديث">' + ICON.refresh + '</button></div>'
       + '<div class="ov-total"><span id="ovLbl">مبيعات الفروع</span><b class="num" id="ovAmt">–</b><span class="num" id="ovCnt"></span></div>'
       + '<div class="kpis"><div class="kpi ov"><b class="num" id="ovCash">–</b><span>كاشير مفتوح</span></div>'
@@ -2159,16 +2205,19 @@
   }
   function renderOverview(d){
     var label = {today: "اليوم", week: "هذا الأسبوع", month: "هذا الشهر"}[d.period] || "";
-    var rows = d.branches || [];
-    $("#ovLbl").textContent = "مبيعات الفروع · " + label;
-    $("#ovAmt").textContent = money(d.amount);
-    $("#ovCnt").textContent = d.count + " عملية من كاشير الفروع";
+    // مدينةٌ مختارة: فروعها وحدها ومجاميعها منها (كما يجمعها أودو للفروع كلها)
+    var city = mgrScopeCity(), cities = mgrCities();
+    var rows = (d.branches || []).filter(function(b){ return city === null || branchCity(b) === city; });
+    var sum = function(list, f){ return list.reduce(function(s, b){ return s + f(b); }, 0); };
+    $("#ovLbl").textContent = "مبيعات " + (city !== null ? cityLabel(city) : "الفروع") + " · " + label;
+    $("#ovAmt").textContent = money(sum(rows, function(b){ return b.amount; }));
+    $("#ovCnt").textContent = sum(rows, function(b){ return b.count; }) + " عملية من كاشير الفروع";
     $("#ovCash").textContent = rows.filter(function(b){ return b.cashier_open; }).length + "/" + rows.length;
-    $("#ovOpen").textContent = rows.reduce(function(s, b){ return s + b.open + b.transfer; }, 0);
-    $("#ovWait").textContent = d.waiting;
+    $("#ovOpen").textContent = sum(rows, function(b){ return b.open + b.transfer; });
+    $("#ovWait").textContent = sum(rows, function(b){ return b.visits + b.requests + b.receipts; });
     var top = rows.reduce(function(m, b){ return Math.max(m, b.amount); }, 0);
     var cell = function(v, k){ return '<div><b class="num">' + v + '</b><span>' + k + '</span></div>'; };
-    $("#ovBody").innerHTML = (rows.length ? rows.map(function(b){
+    var card = function(b){
       var alerts = [];
       if (b.requests) alerts.push('<span class="pill p-warn">' + b.requests + ' طلب بضاعة</span>');
       if (b.visits) alerts.push('<span class="pill p-warn">' + b.visits + ' طلب عمل في فرعٍ آخر</span>');
@@ -2184,9 +2233,18 @@
         + cell(b.active + '<small>/' + b.staff + '</small>', "دخلوا اليوم") + '</div>'
         + (alerts.length ? '<div class="br-alerts">' + alerts.join("") + '</div>' : '')
         + '<div class="br-go">' + (b.current ? "افتح الفرع" : "ادخل الفرع") + ' ‹</div></button>';
-    }).join("") : '<div class="empty"><b>لا فروع</b>اطلب من الإدارة تحديد فروعك.</div>')
+    };
+    // «كل الفروع» وفروعه في أكثر من مدينة: كل مدينةٍ بعنوانها ومبيعاتها، والضغط عليه يفتحها
+    var body = city === null && cities.length ? cities.map(function(c){
+      var list = rows.filter(function(b){ return branchCity(b) === c; });
+      return list.length ? '<button class="shead br-city" data-oc="' + esc(c) + '"><b>' + esc(cityLabel(c)) + '</b>'
+        + '<span class="muted num">' + money(sum(list, function(b){ return b.amount; })) + ' · ' + list.length + ' فروع ‹</span></button>'
+        + list.map(card).join("") : '';
+    }).join("") : rows.map(card).join("");
+    $("#ovBody").innerHTML = (rows.length ? body : '<div class="empty"><b>لا فروع</b>اطلب من الإدارة تحديد فروعك.</div>')
       + '<div class="muted" style="text-align:center;margin:4px 0 2px">المبيعات من كاشير كل فرع (ومنها طلبات التطبيق)، والمرتجع ينقصها · ' + esc(fmtDate(d.updated)) + '</div>';
     $$("[data-ob]").forEach(function(c){ c.onclick = function(){ enterBranch(+c.getAttribute("data-ob")); }; });
+    $$("[data-oc]").forEach(function(c){ c.onclick = function(){ setMgrScope("city:" + c.getAttribute("data-oc")); screenHome(); }; });
     setApvBadge(d.approvals || 0);
   }
 
@@ -2688,7 +2746,8 @@
     };
   }
   function screenHome(){
-    if (isManager() && mgrScope === "all") return screenOverview();       // مدير الفروع: «كل الفروع»
+    // مدير الفروع: «كل الفروع» أو مدينة («فروع مكة»)
+    if (isManager() && (mgrScope === "all" || mgrScope.indexOf("city:") === 0)) return screenOverview();
     view = {name: "dash", user: null}; setNav("dash"); updateCartUI();
     var req = ++homeReq, live = function(){ return req === homeReq && view.name === "dash" && !view.user; };
     var stock = can("count") || can("receive_stock");
