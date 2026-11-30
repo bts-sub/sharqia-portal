@@ -582,6 +582,7 @@ self.I18N_DICT = {
 "المتبقّي للإرجاع من «%(p)s» %(q)s فقط.":["Only %(q)s of “%(p)s” remain returnable.","Il ne reste que %(q)s de « %(p)s » à retourner.","«%(p)s» میں سے واپسی کے لیے صرف %(q)s باقی ہیں۔"],
 "المتوفر فقط":["In stock only","En stock uniquement","صرف دستیاب"],
 "المتوفر في الفروع":["Available in branches","Disponible dans les succursales","برانچوں میں دستیاب"],
+"المخازن":["Warehouses","Entrepôts","گودام"],
 "المخزون":["Stock","Stock","اسٹاک"],
 "المدة":["Period","Délai","مدت"],
 "المدة:":["Period:","Délai :","مدت:"],

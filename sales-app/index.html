@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <script>try{var t=localStorage.getItem("salesTheme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
-<script src="/static/i18n-dict.js?v=3.125.0"></script>
+<script src="/static/i18n-dict.js?v=3.126.0"></script>
 <script src="/static/i18n.js?v=3.101.0"></script>
 <title>مبيعات بيت العباءة الشرقية</title>
 <meta name="description" content="فواتير ولينكات دفع ماي فاتورة بالمنتجات — موصّل بأودو." />
@@ -386,6 +386,12 @@
   .mgr-bar.sub button.on{background:var(--navy);color:#F3D97A}
   .br-city{cursor:pointer;background:none;border:none;font:inherit;color:inherit;width:calc(100% - 4px);text-align:start;padding:0}
   .br-city span{margin-inline-start:auto;font-size:12.5px}
+  /* استعلام المخزون وطلب البضاعة: فروع كل مدينةٍ تحت عنوانها */
+  .iq-city{display:flex;align-items:center;gap:8px;margin:14px 2px 8px}
+  .iq-city>b{font-weight:800;font-size:15px}
+  .iq-city span{margin-inline-start:auto;font-size:12.5px}
+  .iq-city span b{font-size:14px;color:var(--text)}
+  .sr-city{font-weight:800;font-size:12.5px;color:var(--sub);margin:10px 2px 6px}
   .ov-total{margin-top:12px;position:relative;z-index:1;display:flex;flex-direction:column;gap:2px}
   .ov-total span{font-size:12.5px;opacity:.78}
   .ov-total b{font-size:30px;font-weight:800;color:#F3D97A;line-height:1.2}
@@ -1896,6 +1902,17 @@
     });
   }
   function inquiryAgainHtml(){ return '<button class="btn gold" id="iqAgain" style="margin-top:12px">' + ICON.scan + ' امسح منتجًا آخر</button>'; }
+  // فروعٌ في أكثر من مدينة (أودو 19.0.1.39.0 يرسل مدينة كل فرع): مجموعاتٌ بعناوينها، مدينة فرع الموظف أولًا ثم الأكثر
+  // فروعًا، وما بلا مدينة آخرها («فروع أخرى»)، وترتيب أودو داخل كلٍّ. مدينةٌ واحدة أو بلا مدن: null فتبقى القائمة كما كانت.
+  function cityGroups(rows, myCity){
+    var by = {}, cities = [];
+    (rows || []).forEach(function(b){ var c = branchCity(b); if (!(c in by)){ by[c] = []; cities.push(c); } by[c].push(b); });
+    if (cities.length < 2) return null;
+    cities.sort(function(a, b){
+      return (b === myCity) - (a === myCity) || (a === "") - (b === "") || by[b].length - by[a].length || a.localeCompare(b, "ar"); });
+    return cities.map(function(c){ return {city: c, rows: by[c]}; });
+  }
+  function myBranchCity(rows){ var m = (rows || []).filter(function(b){ return b.mine; })[0]; return m ? branchCity(m) : null; }
   // المتغير المعروض (selId): الممسوح أولًا، ثم ما يُضغط من الألوان والمقاسات — بلا طلبٍ جديد من أودو.
   // br: الفرع الذي تُعرض مقاساته وألوانه في الجدول، فرع الموظف افتراضيًا، و"*" كل الفروع؛ يُختار من أسماء الفروع.
   function renderInquiry(p, selId, br, toGrid){
@@ -1920,12 +1937,24 @@
       + (sel.attrs ? '<span class="pill p-info" style="margin:4px 0">' + esc(sel.attrs) + '</span>' : '')
       + '<div class="muted num" dir="ltr" style="text-align:right">' + esc([sel.code, sel.barcode].filter(Boolean).join(" · ")) + '</div></div>'
       + '<b class="num">' + money(sel.price_incl) + '</b></div>';
+    // المتوفر قائمة، وما لا قطعة فيه سطرٌ تحتها
+    var listOf = function(have, lack){
+      return (have.length ? '<div class="list">' + have.map(row).join("") + '</div>' : '')
+        + (have.length && lack.length ? '<div class="muted" style="margin:8px 4px">غير متوفر في: ' + esc(lack.map(function(b){ return b.name; }).join("، ")) + '</div>' : '');
+    };
     if (!p.stock) h += '<div class="note">هذا المنتج لا يُتتبّع مخزونه.</div>';
     else {
-      h += '<div class="sec-h">' + (sel.attrs ? esc(sel.attrs) + ' في الفروع' : 'المتوفر في الفروع') + ' · الآن ' + esc(p.at) + '</div>'
-        + (stocked.length ? '<div class="list">' + stocked.map(row).join("") + '</div>'
-          : '<div class="empty"><b>غير متوفر في أي فرع</b>لا قطعة منه في مخزون أي فرع الآن.</div>');
-      if (stocked.length && none.length) h += '<div class="muted" style="margin:8px 4px">غير متوفر في: ' + esc(none.map(function(b){ return b.name; }).join("، ")) + '</div>';
+      // فروع مكة وفروع المدينة: كل مدينةٍ بعنوانها ومتاحها، ومدينة فرعه أولًا
+      var groups = stocked.length ? cityGroups(sel.branches, myBranchCity(sel.branches)) : null;
+      h += '<div class="sec-h">' + (sel.attrs ? esc(sel.attrs) + ' في الفروع' : 'المتوفر في الفروع') + ' · الآن ' + esc(p.at) + '</div>';
+      if (!stocked.length) h += '<div class="empty"><b>غير متوفر في أي فرع</b>لا قطعة منه في مخزون أي فرع الآن.</div>';
+      else if (!groups) h += listOf(stocked, none);
+      else h += groups.map(function(g){
+        var have = g.rows.filter(function(b){ return b.qty > 0; }), lack = g.rows.filter(function(b){ return b.qty <= 0; });
+        var free = have.reduce(function(s, b){ return s + Math.max(0, b.available); }, 0);
+        return '<div class="iq-city"><b>' + esc(cityLabel(g.city)) + '</b><span class="muted">'
+          + (have.length ? '<b class="num">' + qn(free) + '</b> متاح' : 'غير متوفر') + '</span></div>' + listOf(have, lack);
+      }).join("");
       h += variantsHtml(p, sel.id, br);
     }
     var canAdd = sel.sellable && isInt() && can("internal") && (!p.stock || (mine && mine.available > 0));
@@ -1975,7 +2004,9 @@
         + '<span>' + esc(nested ? v.label : v.group || v.attrs) + '</span><b class="num">' + qn(n) + '</b></button>';
     };
     var where = br === "*" ? "كل الفروع" : br;
-    var picks = p.branches.map(function(b){ return {key: b.name, label: b.name + (b.mine ? " (فرعي)" : "")}; }).concat([{key: "*", label: "الكل"}]);
+    var gs = cityGroups(p.branches, myBranchCity(p.branches));
+    var picks = (gs ? [].concat.apply([], gs.map(function(g){ return g.rows; })) : p.branches)
+      .map(function(b){ return {key: b.name, label: b.name + (b.mine ? " (فرعي)" : "")}; }).concat([{key: "*", label: "الكل"}]);
     return '<div class="sec-h">المقاسات والألوان في ' + esc(where) + '</div>'
       + '<div class="seg vbr">' + picks.map(function(o){
         return '<button class="' + (o.key === br ? "on" : "") + '" data-br="' + esc(o.key) + '">' + esc(o.label) + '</button>'; }).join("") + '</div>'
@@ -2487,19 +2518,29 @@
   }
   // نافذة الطلب: من أين (فرعٌ آخر فيه متاح، أو مخزن فيه كمية)، وكم، وملاحظة
   function openStockRequest(p, sel){
-    var sources = (sel.branches || []).filter(function(b){ return !b.mine && b.available > 0 && b.location_id; })
-      .map(function(b){ return {id: b.location_id, name: b.name, qty: b.available, kind: "فرع"}; })
-      .concat((sel.warehouses || []).filter(function(w){ return w.qty > 0; })
-        .map(function(w){ return {id: w.location_id, name: w.name, qty: w.qty, kind: "مخزن"}; }));
+    var canFrom = function(b){ return !b.mine && b.available > 0 && b.location_id; };
+    var branchSrc = function(b){ return {id: b.location_id, name: b.name, qty: b.available, kind: "فرع"}; };
+    var stores = (sel.warehouses || []).filter(function(w){ return w.qty > 0; })
+      .map(function(w){ return {id: w.location_id, name: w.name, qty: w.qty, kind: "مخزن"}; });
+    // فروعٌ في أكثر من مدينة: كل مدينةٍ بعنوانها (مدينة فرعه أولًا فيُختار منها) ثم المخازن؛ وإلا قائمةٌ واحدة كما كانت
+    var groups = cityGroups(sel.branches, myBranchCity(sel.branches));
+    var sections = (groups
+      ? groups.map(function(g){ return {title: cityLabel(g.city), items: g.rows.filter(canFrom).map(branchSrc)}; })
+          .concat([{title: "المخازن", items: stores}])
+      : [{title: "", items: (sel.branches || []).filter(canFrom).map(branchSrc).concat(stores)}])
+      .filter(function(s){ return s.items.length; });
+    var sources = [].concat.apply([], sections.map(function(s){ return s.items; }));
     var ov = sheet("اطلب البضاعة لفرعك",
       '<div class="card row" style="margin-bottom:10px">' + thumbHtml(sel.id) + '<div class="grow"><div style="font-weight:800">' + esc(p.template || sel.name) + '</div>'
       + (sel.attrs ? '<span class="pill p-info">' + esc(sel.attrs) + '</span>' : '')
       + '<div class="muted num" dir="ltr" style="text-align:right">' + esc(sel.code || sel.barcode || "") + '</div></div></div>'
-      + (sources.length ? '<div class="lbl">من أين؟</div><div class="list">' + sources.map(function(s, i){
-          return '<label class="li" style="cursor:pointer"><input type="radio" name="srSrc" value="' + s.id + '" data-qty="' + s.qty + '"' + (i ? '' : ' checked') + ' style="width:auto;margin:0">'
+      + (sources.length ? '<div class="lbl">من أين؟</div>' + sections.map(function(sec){
+          return (sec.title ? '<div class="sr-city">' + esc(sec.title) + '</div>' : '') + '<div class="list">' + sec.items.map(function(s){
+          return '<label class="li" style="cursor:pointer"><input type="radio" name="srSrc" value="' + s.id + '" data-qty="' + s.qty + '"' + (s === sources[0] ? ' checked' : '') + ' style="width:auto;margin:0">'
             + '<div class="avatar">' + (s.kind === "فرع" ? ICON.store : ICON.box) + '</div><div class="grow"><b>' + esc(s.name) + '</b> <span class="pill ' + (s.kind === "فرع" ? "p-info" : "p-sub") + '">' + s.kind + '</span></div>'
             + '<div style="text-align:left"><b class="num" style="color:var(--good)">' + qn(s.qty) + '</b><div class="muted">متاح</div></div></label>';
-        }).join("") + '</div>'
+          }).join("") + '</div>';
+        }).join("")
         + '<div class="lbl" style="margin-top:12px">الكمية</div><input id="srQty" class="num" type="number" inputmode="numeric" min="1" dir="ltr" value="1" style="font-size:22px;text-align:center;font-weight:800">'
         + '<div class="lbl" style="margin-top:12px">ملاحظة (اختياري)</div><textarea id="srNote" rows="2" placeholder="مثلًا: زبونة تنتظر المقاس"></textarea>'
         + '<button class="btn gold" id="srSend" style="margin-top:12px">' + ICON.truck + ' أرسل الطلب لمدير الفروع</button>'
