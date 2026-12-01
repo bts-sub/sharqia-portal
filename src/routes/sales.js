@@ -113,6 +113,20 @@ r.post("/api/sales/logout", run(async (req, res) => {
   res.json({ ok: true });
 }));
 
+// «حسابي» ← تغيير الرمز السرّي: الحالي ثم الجديد. أودو يعدّ الحالي الخاطئ كالدخول الخاطئ (قفلٌ بعد 5)، ويُخرج كل
+// الأجهزة ويعيد لهذا الجهاز جلسةً جديدة؛ والأجهزة الأخرى تخرج هنا خلال دقيقة الكاش (SESSION_TTL).
+const pinHits = new Map();
+r.post("/api/sales/me/pin", run(async (req, res) => {
+  const { old_pin, new_pin } = req.body || {};
+  if (!old_pin || !new_pin) throw badRequest("اكتب الرمز الحالي والجديد");
+  if (hitLimited(pinHits, req.ip, 20)) throw tooMany("محاولاتٌ كثيرة — انتظر قليلًا");
+  const out = await execKw(APP, "app_change_pin", [req.appToken, String(old_pin).slice(0, 32), String(new_pin).slice(0, 32)]);
+  if (!out || !out.ok) return res.status(400).json({ error: (out && out.error) || "تعذّر تغيير الرمز" });
+  sessions.delete(req.appToken);
+  sessions.set(out.token, { user: req.appUser, at: Date.now() });
+  res.json({ token: out.token });
+}));
+
 // ───────────────────────── المنتجات ─────────────────────────
 const PRODUCT_FIELDS = ["name", "default_code", "barcode", "list_price", "qty_available", "is_storable", "uom_id"];
 // أسعار شاملة الضريبة من أودو؛ وإن تعذّر: فارغة (الواجهة تعرض السعر الأساسي).

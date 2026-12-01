@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <script>try{var t=localStorage.getItem("salesTheme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
-<script src="/static/i18n-dict.js?v=3.126.0"></script>
+<script src="/static/i18n-dict.js?v=3.127.0"></script>
 <script src="/static/i18n.js?v=3.101.0"></script>
 <title>مبيعات بيت العباءة الشرقية</title>
 <meta name="description" content="فواتير ولينكات دفع ماي فاتورة بالمنتجات — موصّل بأودو." />
@@ -392,6 +392,8 @@
   .iq-city span{margin-inline-start:auto;font-size:12.5px}
   .iq-city span b{font-size:14px;color:var(--text)}
   .sr-city{font-weight:800;font-size:12.5px;color:var(--sub);margin:10px 2px 6px}
+  /* «تغيير الرمز السرّي»: سبب الرفض فوق زرّ الحفظ */
+  .pin-err{background:var(--bad-soft);color:var(--bad);border-radius:12px;padding:10px 12px;font-size:13.5px;font-weight:700;margin-bottom:12px}
   .ov-total{margin-top:12px;position:relative;z-index:1;display:flex;flex-direction:column;gap:2px}
   .ov-total span{font-size:12.5px;opacity:.78}
   .ov-total b{font-size:30px;font-weight:800;color:#F3D97A;line-height:1.2}
@@ -591,10 +593,11 @@
   function api(path, opts){
     opts = opts || {};
     var h = {}; if (opts.body){ h["Content-Type"] = "application/json"; opts.body = JSON.stringify(opts.body); }
+    var sent = token;            // طلبٌ بجلسةٍ استُبدلت (تغيير الرمز يعطي جلسةً جديدة) لا يُخرج البائع
     if (token) h["Authorization"] = "Bearer " + token;
     return fetch(API + path, {method: opts.method || "GET", headers: h, body: opts.body, keepalive: !!opts.keepalive}).then(function(r){
       return r.json().catch(function(){ return {}; }).then(function(d){
-        if (r.status === 401 && token && !opts.login){ signOut(true); }
+        if (r.status === 401 && token && token === sent && !opts.login){ signOut(true); }
         if (!r.ok) throw new Error(d.error || ("خطأ " + r.status)); return d; });
     });
   }
@@ -796,29 +799,59 @@
     showLogin(expired ? "انتهت الجلسة — سجّل الدخول من جديد." : "");
   }
   function openAccount(){
-    var P = me.perms || {};
-    var row = function(ok, label){ return '<div class="kv"><span>' + label + '</span><span class="pill ' + (ok ? "p-good" : "p-sub") + '">' + (ok ? "مسموح" : "غير مسموح") + '</span></div>'; };
     var ov = sheet("حسابي",
       '<div class="card row"><div class="avatar">' + esc(initials(me.name)) + '</div><div class="grow"><div style="font-weight:800">' + esc(me.name) + '</div>'
       + '<div class="muted">' + (ROLE[me.role] || "بائع") + ' · ' + esc(me.login) + '</div></div></div>'
       + (me.branches && me.branches.length ? '<div class="card"><div class="kv"><span>فروعك</span><b>' + me.branches.map(function(b){ return esc(b.name); }).join("، ") + '</b></div></div>' : '')
       + (me.pos ? '<div class="card"><div class="kv"><span>نقطة البيع</span><b>' + esc(me.pos.name) + '</b></div>' + (me.pos.home ? '<div class="kv"><span>فرعك الأصلي</span><span>' + esc(me.pos.home) + '</span></div>' : '') + '<div class="kv"><span>المخزون</span><span>' + esc(me.pos.stock) + '</span></div></div>'
         : '<div class="note">حسابك غير مربوط بنقطة بيع — اطلب ربطه من مدير المبيعات.</div>')
-      // الصلاحيات عند مدير الفروع وحده (قرار صاحب المعرض): لا يرى الموظف قائمة صلاحياته، ويديرها المدير من «الموظفون»
-      + (isManager() ? '<div class="card"><div class="h2">صلاحياتك</div>' + row(P.internal, "البيع الداخلي (عملاء المعرض)") + row(P.receive_stock, "استلام المخزن واعتماد الجودة") + row(P.count, "جرد المخزون بالكاميرا") + row(P.create_link, "إنشاء لينك دفع")
-      + row(P.edit_price, "تعديل سعر المنتج" + (P.edit_price ? " (حتى خصم " + (+P.max_discount || 0) + "%)" : ""))
-      + row(P.pay_at_branch, "يدفع ويستلم من المعرض (العميل الخارجي)") + row(P.create_customer, "إضافة عملاء") + row(P.create_quotation, "عروض أسعار أودو")
-      + row(P.view_all, "رؤية فواتير كل البائعين") + row(P.request_stock, "طلب بضاعة من الفروع والمخازن") + row(P.settings, "تغيير إعدادات التطبيق") + '</div>' : '')
+      // لا قائمة صلاحيات هنا لأحد (قرار صاحب المعرض، 3.127.0): يديرها المدير من «الموظفون»
+      + '<div class="card"><div class="kv"><span>الرمز السرّي</span><button class="btn soft sm" id="pinChange">' + ICON.lock + ' تغيير الرمز</button></div></div>'
       + (pushSupported() ? '<div class="card"><div class="kv"><span>إشعارات الجوال</span>'
         + (Notification.permission === "granted" ? '<button class="btn soft sm" id="pushTest">جرّب الإشعار</button>'
           : Notification.permission === "denied" ? '<span class="pill p-bad">مقفولة من إعدادات الجوال</span>' : '<button class="btn gold sm" data-push>تفعيل</button>')
         + '</div></div>' : '')
       + '<button class="btn soft" id="lo" style="color:var(--bad)">' + ICON.out + ' تسجيل الخروج</button>');
     $("#lo", ov).onclick = function(){ api("/logout", {method: "POST"}).catch(function(){}).then(function(){ ov.remove(); signOut(false); }); };
+    $("#pinChange", ov).onclick = function(){ ov.remove(); openPinChange(); };
     wirePushCard(ov);
     if ($("#pushTest", ov)) $("#pushTest", ov).onclick = function(){
       syncPush();
       api("/push/test", {method: "POST", body: {}}).then(function(){ toast("أُرسل إشعار تجربة — يصلك خلال ثوانٍ"); }).catch(function(e){ toast(e.message); }); };
+  }
+  // «حسابي» ← تغيير الرمز السرّي: الحالي، ثم الجديد مرتين. أودو يحفظه ويُخرج الأجهزة الأخرى ويعيد لهذا الجهاز جلسةً
+  // جديدة فيبقى داخلًا؛ والدخول بعدها بالجديد وحده. الأرقام العربية (٢٤٦٨) تُقرأ لاتينية.
+  function pinDigits(s){ return String(s || "").trim().replace(/[٠-٩]/g, function(d){ return d.charCodeAt(0) - 0x660; })
+    .replace(/[۰-۹]/g, function(d){ return d.charCodeAt(0) - 0x6F0; }); }
+  function openPinChange(){
+    var field = function(id, label, ac){
+      return '<div style="margin-bottom:12px"><div class="lbl">' + label + '</div><input id="' + id + '" type="password" inputmode="numeric" maxlength="8" autocomplete="' + ac + '"'
+        + ' dir="ltr" style="text-align:center;letter-spacing:6px;font-size:20px" placeholder="••••"></div>'; };
+    var ov = sheet("تغيير الرمز السرّي",
+      '<form id="pinF" autocomplete="on"><input type="text" name="username" autocomplete="username" value="' + esc(me.login) + '" hidden>'
+      + field("pinOld", "الرمز الحالي", "current-password") + field("pinNew", "الرمز الجديد", "new-password") + field("pinNew2", "الرمز الجديد مرةً ثانية", "new-password")
+      + '<div class="muted" style="margin-bottom:12px">من 4 إلى 8 أرقام، لا مكرّرة ولا متتالية. بعد الحفظ تدخل التطبيق بالرمز الجديد، وتخرج أجهزتك الأخرى.</div>'
+      + '<div class="pin-err" id="pinErr" hidden></div>'
+      + '<button class="btn gold" id="pinSave" type="submit">' + ICON.lock + ' حفظ الرمز الجديد</button></form>');
+    var err = function(m, focus){ var x = $("#pinErr", ov); x.textContent = m; x.hidden = false; if (focus) $(focus, ov).focus(); };
+    $("#pinOld", ov).focus();
+    $("#pinF", ov).onsubmit = function(e){
+      e.preventDefault();
+      var o = $("#pinOld", ov).value.trim(), n = pinDigits($("#pinNew", ov).value), n2 = pinDigits($("#pinNew2", ov).value);
+      if (!o) return err("اكتب الرمز الحالي", "#pinOld");
+      if (!/^\d{4,8}$/.test(n)) return err("الرمز الجديد من 4 إلى 8 أرقام", "#pinNew");
+      if (n !== n2){ $("#pinNew2", ov).value = ""; return err("الرمز الجديد غير متطابق في المرتين", "#pinNew2"); }
+      if (n === pinDigits(o)) return err("الرمز الجديد هو نفسه الحالي", "#pinNew");
+      var b = $("#pinSave", ov); b.disabled = true; $("#pinErr", ov).hidden = true;
+      api("/me/pin", {method: "POST", body: {old_pin: o, new_pin: n}}).then(function(d){
+        token = d.token; store("salesToken", token); ov.remove(); toast("تم تغيير الرمز — ادخل به من الآن");
+      }).catch(function(e2){
+        b.disabled = false;
+        var wrongOld = /الحالي غير صحيح|مقفل/.test(e2.message);
+        if (wrongOld) $("#pinOld", ov).value = "";
+        err(e2.message, wrongOld ? "#pinOld" : "#pinNew");
+      });
+    };
   }
   function startApp(){
     $("#tabbar").hidden = false; $("#meBtn").hidden = false; $("#meIni").textContent = initials(me.name);
