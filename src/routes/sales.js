@@ -46,7 +46,9 @@ r.use("/api/sales", (req, res, next) => {
 });
 
 // ── طبقة 3: جلسة البائع ──
-const PUBLIC = [/^\/api\/sales\/health$/, /^\/api\/sales\/login$/, /^\/api\/sales\/products\/\d+\/image$/];
+// ورابط الدفع الذي يصل العميل (/pay/<رمز> ← /api/sales/pay/<رمز>): عامٌّ بلا جلسة، ورمزه العشوائي هو حمايته
+const PUBLIC = [/^\/api\/sales\/health$/, /^\/api\/sales\/login$/, /^\/api\/sales\/products\/\d+\/image$/,
+  /^\/api\/sales\/pay\/[A-Za-z0-9_-]{16,64}$/];
 const sessions = new Map();          // رمز ← {user, at}: كاش دقيقة كي لا يُسأل أودو مع كل طلب
 const SESSION_TTL = 60_000;
 const tokenOf = (req) => String(req.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
@@ -362,16 +364,42 @@ r.get("/api/sales/pickup-branches", run(async (req, res) => {
 }));
 
 // ───────────────────────── فواتير ولينكات دفع ماي فاتورة ─────────────────────────
-//   الفاتورة تُنشأ في أودو بمنتجاتها (وشحنها) باسم البائع، فيصل العميلَ لينكُ ماي فاتورة المعتاد
-//   بالأصناف والمبلغ. وبعد الدفع: قيد الإيراد وأمر التسليم من المخزن في أودو تلقائيًا.
-function mfMessage(inv) {
+//   الفاتورة تُنشأ في أودو بمنتجاتها (وشحنها) باسم البائع، فيصل العميلَ رابطُنا الثابت (pos…/pay/<رمز>) يحوّله
+//   لصفحة ماي فاتورة بالأصناف والمبلغ. وبعد الدفع: قيد الإيراد وأمر التسليم من المخزن في أودو تلقائيًا.
+//   ⚠️ ماي فاتورة لا تلغي فاتورةً ولا تغيّر مبلغها، فرابطنا هو ما يُلغى («إلغاء الفاتورة») ويفتح الفاتورة الجديدة بعد
+//   «تعديل الفاتورة» — فلا يصل العميلَ لينكُ ماي فاتورة نفسه. ولينكات ما قبله (بلا رمز) تبقى لينك ماي فاتورة.
+const PAY_BASE = (process.env.SALES_PAY_BASE || `https://${process.env.POS_HOST || "pos.sharqiaa-tech.net"}`).replace(/\/+$/, "");
+// أودو يعطي الفاتورة رمز الرابط الثابت فقط لما نطلبه هنا (البوابة القديمة كانت ترسل لينك ماي فاتورة نفسه)؛ وأودو قبل
+// 19.0.1.12.0 يتجاهل مفتاح السياق فلا ينكسر شيء
+const FIXED_LINK = { context: { sales_app_fixed_link: true } };
+const payUrl = (inv) => (inv && inv.pay_token ? `${PAY_BASE}/pay/${inv.pay_token}` : (inv && inv.url) || "");
+function mfMessage(inv, edited) {
   const items = (inv.lines || []).map((l) => `• ${l.name} × ${l.qty} = ${Number(l.subtotal).toFixed(2)} ر.س`).join("\n");
   return `السلام عليكم ${inv.partner || ""}\n`
-    + `فاتورتكم من بيت العباءة الشرقية رقم ${inv.invoice_id}:\n${items}\n`
+    + (edited ? `تم تعديل فاتورتكم من بيت العباءة الشرقية (رقم ${inv.invoice_id}):\n` : `فاتورتكم من بيت العباءة الشرقية رقم ${inv.invoice_id}:\n`)
+    + `${items}\n`
     + `الإجمالي: ${Number(inv.amount).toFixed(2)} ر.س (شامل الضريبة)\n`
     + (inv.pickup ? `الاستلام من: ${inv.pickup}\n` : "")
     + `للدفع الآمن عبر ماي فاتورة (مدى، فيزا، أبل باي):\n${inv.url}`;
 }
+// الفاتورة للتطبيق: url رابط العميل (لا لينك ماي فاتورة)، ورسالته — «تم تعديل فاتورتكم» لما عُدّل
+function linkOut(inv) {
+  // fixed_link: عند العميل رابطنا الثابت (فالتعديل لا يحتاج إرسالًا جديدًا)؛ وإلا فلينك ماي فاتورة من قبله
+  const out = { ...inv, url: payUrl(inv), fixed_link: !!(inv && inv.pay_token) };
+  delete out.pay_token;
+  out.message = mfMessage(out, !!inv.previous);
+  return out;
+}
+// أصناف اللينك وشحنه كما يرسلها التطبيق (إنشاءً وتعديلًا)
+const linkLines = (lines) => (Array.isArray(lines) ? lines : []).map((l) => ({
+  product_id: num(l.product_id), qty: Math.max(1, num(l.qty, 1)),
+  price_unit: l.price_unit == null || l.price_unit === "" ? null : num(l.price_unit),
+}));
+// طريقة الشحن إجبارية (أودو يرفض بدونها): «استلام من المعرض» بمعرضه، وغيرها بمبلغٍ يكتبه البائع
+const linkShipping = (shipping) => (shipping && shipping.carrier_id
+  ? { carrier_id: num(shipping.carrier_id), price: shipping.price == null || shipping.price === "" ? null : num(shipping.price),
+      pickup_config_id: shipping.pickup_config_id ? num(shipping.pickup_config_id) : false }
+  : null);
 // «يدفع ويستلم من المعرض»: بلا لينك، رسالةٌ للعميل بالمعرض وأصنافه، ويفتح المعرض طلبه بجواله
 function pickupMessage(o) {
   const items = (o.lines || []).map((l) => `• ${l.name} × ${l.qty} = ${Number(l.subtotal).toFixed(2)} ر.س`).join("\n");
@@ -385,17 +413,9 @@ r.post("/api/sales/mf-links", run(async (req, res) => {
   const { partner_id, lines, note, shipping } = req.body || {};
   if (!partner_id) throw badRequest("اختر العميل");
   if (!Array.isArray(lines) || !lines.length) throw badRequest("أضف منتجًا واحدًا على الأقل");
-  const clean = lines.map((l) => ({
-    product_id: num(l.product_id), qty: Math.max(1, num(l.qty, 1)),
-    price_unit: l.price_unit == null || l.price_unit === "" ? null : num(l.price_unit),
-  }));
-  // طريقة الشحن إجبارية (أودو يرفض بدونها): «استلام من المعرض» بمعرضه، وغيرها بمبلغٍ يكتبه البائع
-  const ship = shipping && shipping.carrier_id
-    ? { carrier_id: num(shipping.carrier_id), price: shipping.price == null || shipping.price === "" ? null : num(shipping.price),
-        pickup_config_id: shipping.pickup_config_id ? num(shipping.pickup_config_id) : false }
-    : null;
-  const inv = await execKw(APP, "app_create_link", [req.appToken, num(partner_id), clean, ship, note ? String(note) : false]);
-  res.json({ ...inv, message: mfMessage(inv) });
+  const inv = await execKw(APP, "app_create_link",
+    [req.appToken, num(partner_id), linkLines(lines), linkShipping(shipping), note ? String(note) : false], FIXED_LINK);
+  res.json(linkOut(inv));
 }));
 
 // «يدفع ويستلم من المعرض» (صلاحية يفتحها مدير الفروع): الطلب يصل «الوارد» في المعرض المختار بلا لينك دفع
@@ -421,8 +441,84 @@ r.get("/api/sales/mf-links", run(async (req, res) => {
 // تفاصيل الفاتورة؛ ?refresh=1 يحدّث حالة الدفع من ماي فاتورة الآن (قراءة فقط)
 r.get("/api/sales/mf-links/:id", run(async (req, res) => {
   const inv = await execKw(APP, "app_get", [req.appToken, num(req.params.id), req.query.refresh === "1"]);
-  res.json({ ...inv, message: mfMessage(inv) });
+  res.json(linkOut(inv));
 }));
+
+// «إلغاء الفاتورة» و«تعديل الفاتورة» قبل الدفع: أودو يسأل ماي فاتورة أنها لم تُدفع أولًا. ورفضه {ok:false, error, paid}:
+// 409 لما دفع العميل في الأثناء (يعيد التطبيق فتحها مدفوعة)، و400 لغيره
+function linkRefused(res, out, fallback) {
+  return res.status(out && out.paid ? 409 : 400).json({ error: (out && out.error) || fallback, paid: !!(out && out.paid) });
+}
+r.post("/api/sales/mf-links/:id/cancel", run(async (req, res) => {
+  const { reason } = req.body || {};
+  const out = await execKw(APP, "app_link_cancel", [req.appToken, num(req.params.id), reason ? String(reason).slice(0, 200) : false]);
+  if (!out || !out.ok) return linkRefused(res, out, "تعذّر إلغاء الفاتورة");
+  res.json(linkOut(out));
+}));
+r.post("/api/sales/mf-links/:id/edit", run(async (req, res) => {
+  const { lines, note, shipping } = req.body || {};
+  if (!Array.isArray(lines) || !lines.length) throw badRequest("أضف منتجًا واحدًا على الأقل");
+  const out = await execKw(APP, "app_link_edit",
+    [req.appToken, num(req.params.id), linkLines(lines), linkShipping(shipping), note ? String(note) : false], FIXED_LINK);
+  if (!out || !out.ok) return linkRefused(res, out, "تعذّر تعديل الفاتورة");
+  res.json(linkOut(out));
+}));
+
+// ───────────────────────── رابط الدفع الذي يصل العميل ─────────────────────────
+//   pos…/pay/<رمز> (حاوية التطبيق تحوّله إلى هنا) ← صفحة ماي فاتورة لأحدث فاتورةٍ بالرمز، أو صفحةٌ صغيرة بحالتها:
+//   أُلغيت، دُفعت، انتهت. بلا جلسة؛ والرمز 96 بت عشوائية، وحدٌّ لكل IP يصدّ التجريب. لا يُخزَّن التحويل في المتصفح:
+//   الرابط نفسه يفتح الفاتورة الجديدة بعد التعديل.
+const PAY_PAGE = {
+  canceled: ["أُلغيت هذه الفاتورة", "لم يعد رابط الدفع صالحًا. للاستفسار تواصلوا مع البائع.",
+    "This invoice has been cancelled", "This payment link is no longer valid. Please contact the seller."],
+  paid: ["تم دفع هذه الفاتورة", "شكرًا لكم.", "This invoice has been paid", "Thank you."],
+  expired: ["انتهت صلاحية رابط الدفع", "اطلبوا رابطًا جديدًا من البائع.",
+    "This payment link has expired", "Please ask the seller for a new link."],
+  unknown: ["رابط الدفع غير صحيح", "تأكّدوا من الرابط أو تواصلوا مع البائع.",
+    "Invalid payment link", "Please check the link or contact the seller."],
+  busy: ["محاولاتٌ كثيرة", "انتظروا قليلًا ثم افتحوا الرابط من جديد.",
+    "Too many attempts", "Please wait a moment and open the link again."],
+  error: ["تعذّر فتح رابط الدفع الآن", "أعيدوا المحاولة بعد قليل.",
+    "We couldn't open this payment link right now", "Please try again shortly."],
+};
+const PAY_ICON = { paid: "✓", canceled: "✕" };
+function payPage(res, code, state) {
+  const [title, text, titleEn, textEn] = PAY_PAGE[state] || PAY_PAGE.unknown;
+  const tone = state === "paid" ? "good" : state === "canceled" ? "bad" : "warn";
+  res.status(code).type("html").send(`<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#14121A">
+<title>${title} — بيت العباءة الشرقية</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#F6F3EB;color:#1C1A15;
+font-family:"Segoe UI",Tahoma,"Noto Sans Arabic",system-ui,sans-serif;display:flex;flex-direction:column;align-items:center}
+header{width:100%;background:#14121A;display:flex;justify-content:center;padding:18px 16px}header img{height:46px;width:auto}
+main{width:min(440px,calc(100% - 32px));margin:28px 0;background:#fff;border:1px solid #ECE5D5;border-radius:18px;
+padding:28px 22px;text-align:center;box-shadow:0 6px 24px rgba(20,18,26,.06)}
+.mark{width:64px;height:64px;border-radius:50%;margin:0 auto 14px;display:flex;align-items:center;justify-content:center;
+font-size:30px;font-weight:800}.good{background:#E2F4E9;color:#1C9A52}.bad{background:#FBE4E4;color:#D24242}
+.warn{background:#FCF0DA;color:#B26E06}h1{font-size:21px;margin:0 0 8px}p{margin:0;color:#7A7262;line-height:1.7}
+.en{direction:ltr;margin-top:18px;padding-top:16px;border-top:1px solid #ECE5D5}.en h2{font-size:16px;margin:0 0 6px}
+</style></head><body>
+<header><img src="/static/logo.png" alt="بيت العباءة الشرقية — Abaya Sharqiaa"></header>
+<main><div class="mark ${tone}">${PAY_ICON[state] || "!"}</div><h1>${title}</h1><p>${text}</p>
+<div class="en" lang="en"><h2>${titleEn}</h2><p>${textEn}</p></div></main>
+</body></html>`);
+}
+// لينك ماي فاتورة وحده يُحوَّل إليه (لا تحويلٌ مفتوح لأي عنوان لو عُبث بالفاتورة في أودو)
+const MF_URL = /^https:\/\/([a-z0-9-]+\.)*myfatoorah\.com\//i;
+const payHits = new Map();
+r.get("/api/sales/pay/:token", async (req, res) => {
+  res.set({ "Cache-Control": "no-store", "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer" });
+  const token = String(req.params.token || "");
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return payPage(res, 404, "unknown");
+  if (hitLimited(payHits, req.ip, 60)) return payPage(res, 429, "busy");
+  let out;
+  try { out = await execKw(APP, "app_pay_resolve", [token]); } catch (e) { return payPage(res, 503, "error"); }
+  const state = (out && out.state) || "unknown";
+  if (state === "pay" && MF_URL.test(String(out.url || ""))) return res.redirect(302, out.url);
+  return payPage(res, state === "unknown" || state === "pay" ? 404 : 200, state === "pay" ? "unknown" : state);
+});
 
 // ───────────────────────── طلبات عملاء المعرض (إلى كاشير نقطة البيع) ─────────────────────────
 //   أودو يفرض كل شيء من جلسة الموظف: نقطته، وأقسام فرعه، وأصنافه هو فقط.

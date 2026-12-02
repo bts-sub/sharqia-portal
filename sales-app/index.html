@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <script>try{var t=localStorage.getItem("salesTheme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
-<script src="/static/i18n-dict.js?v=3.127.0"></script>
+<script src="/static/i18n-dict.js?v=3.128.0"></script>
 <script src="/static/i18n.js?v=3.101.0"></script>
 <title>مبيعات بيت العباءة الشرقية</title>
 <meta name="description" content="فواتير ولينكات دفع ماي فاتورة بالمنتجات — موصّل بأودو." />
@@ -305,6 +305,8 @@
   .spin{width:26px;height:26px;border:3px solid rgba(201,162,39,.25);border-top-color:var(--gold);border-radius:50%;animation:sp .7s linear infinite;margin:28px auto}
   @keyframes sp{to{transform:rotate(360deg)}}
   .note{background:var(--warn-soft);color:var(--warn);border-radius:12px;padding:10px 12px;font-size:13px;font-weight:600;margin-bottom:12px}
+  .note.bad{background:var(--bad-soft);color:var(--bad)} .note.info{background:var(--info-soft);color:var(--info)}
+  .note .linkbtn{width:auto;padding:6px 0 0;display:block;color:inherit;text-decoration:underline}
   .dcode{display:flex;align-items:center;gap:12px}
   .dcode>b{font-size:30px;font-weight:800;color:var(--gold-t);background:var(--gold-soft);border-radius:14px;padding:4px 14px;min-width:64px;text-align:center}
   .ios-steps li{margin-bottom:10px;line-height:1.7}
@@ -598,7 +600,9 @@
     return fetch(API + path, {method: opts.method || "GET", headers: h, body: opts.body, keepalive: !!opts.keepalive}).then(function(r){
       return r.json().catch(function(){ return {}; }).then(function(d){
         if (r.status === 401 && token && token === sent && !opts.login){ signOut(true); }
-        if (!r.ok) throw new Error(d.error || ("خطأ " + r.status)); return d; });
+        // الخطأ يحمل ردّه (e.data): «دفع العميل في الأثناء» (paid) مثلًا يعيد فتح الفاتورة مدفوعة
+        if (!r.ok){ var err = new Error(d.error || ("خطأ " + r.status)); err.status = r.status; err.data = d; throw err; }
+        return d; });
     });
   }
   function initials(name){ var p = String(name || "؟").trim().split(/\s+/); return (p[0] || "؟").charAt(0) + (p[1] ? p[1].charAt(0) : ""); }
@@ -705,6 +709,7 @@
   function rule(k){ return !!(me && me.rules && me.rules[k]); }
   var mode = "ext";        // نوع العميل في الطلب الجاري: int عميل المعرض (نقطة البيع)، ext عميل خارجي (لينك دفع وشحن)
   var iorder = null;       // الطلب الداخلي المفتوح للتعديل (من أودو)، وnull لطلبٍ جديد
+  var elink = null;        // لينك الدفع المفتوح للتعديل قبل الدفع (تفاصيله من أودو)، وnull لفاتورةٍ جديدة
   var cart = [];           // [{product_id,name,code,price(شامل الضريبة),base,incl0,qty,max}]
   var customer = null;     // {id,name,phone}
   var shipping = null;     // {carrier_id,name,pickup,price,branch_id,branch,atBranch}
@@ -794,7 +799,7 @@
     return os + " · " + br + (isStandalone() ? " (تطبيق)" : "");
   }
   function signOut(expired){
-    token = ""; store("salesToken", null); me = null; cart = []; customer = null; shipping = null; carriers = null; iorder = null;
+    token = ""; store("salesToken", null); me = null; cart = []; customer = null; shipping = null; carriers = null; iorder = null; elink = null;
     posCats = {}; pfilter.categ = 0; custPhone = ""; taxFree = {on: false, gb: ""}; staffSale = {on: false, emp: null, pay: "cash"};
     showLogin(expired ? "انتهت الجلسة — سجّل الدخول من جديد." : "");
   }
@@ -873,7 +878,7 @@
   function setMode(m){
     if (m === mode) return;
     if (cart.length && !confirm("تغيير نوع العميل يفرّغ السلة (الأسعار والمخزون مختلفان). متابعة؟")) return;
-    cart = []; customer = null; shipping = null; mode = m; iorder = null; custPhone = ""; taxFree = {on: false, gb: ""}; staffSale = {on: false, emp: null, pay: "cash"}; updateCartUI(); screenNew();
+    cart = []; customer = null; shipping = null; mode = m; iorder = null; elink = null; custPhone = ""; taxFree = {on: false, gb: ""}; staffSale = {on: false, emp: null, pay: "cash"}; updateCartUI(); screenNew();
   }
 
   // ════════════ السلة ════════════
@@ -995,7 +1000,8 @@
     return '<div class="li" data-inv="' + v.id + '"><div class="avatar">' + esc(initials(v.partner)) + '</div>'
       + '<div class="grow"><div class="ellip" style="font-weight:800">' + esc(v.partner || "—") + '</div>'
       + '<div class="muted num ellip">#' + esc(v.invoice_id) + ' · ' + esc(ago(v.created)) + (can("view_all") && v.seller ? ' · ' + esc(v.seller) : '') + '</div></div>'
-      + '<div style="text-align:left"><div class="amt num">' + money(v.amount) + '</div><div style="margin-top:4px">' + pill(MF, v.status) + '</div></div></div>';
+      + '<div style="text-align:left"><div class="amt num">' + money(v.amount) + '</div><div style="margin-top:4px">' + pill(MF, v.status)
+      + (v.paid_after_cancel ? ' <span class="pill p-bad">دُفعت بعد إلغائها</span>' : '') + '</div></div></div>';
   }
   function wireLinkRows(root){ $$("[data-inv]", root).forEach(function(el){ el.onclick = function(){ screenInvoice(+el.getAttribute("data-inv")); }; }); }
 
@@ -1006,21 +1012,35 @@
     main.innerHTML = '<div class="h1"><button class="icon-btn" id="bk" aria-label="رجوع">' + ICON.back + '</button><span class="grow">تفاصيل الفاتورة</span></div><div class="spin"></div>';
     $("#bk").onclick = screenInvoices;
     api("/mf-links/" + id + (opts.refresh ? "?refresh=1" : "")).then(function(v){
-      var paid = v.status === "paid", dl = v.delivery;
+      var paid = v.status === "paid", dl = v.delivery, can2 = v.can || {};
+      var cancelled = v.status === "canceled", live = v.status === "pending" && !(v.expiry && parseTs(v.expiry) < new Date());
       var step = function(label, done){ return '<div class="s' + (done ? " done" : "") + '"><span class="dot">' + (done ? ICON.check : "") + '</span>' + label + '</div>'; };
       var lines = (v.lines || []).map(function(l){
         return '<div class="row ln-item">' + (l.product_id ? thumbHtml(l.product_id) : '<span class="thumb thumb-ph">' + ICON.bag + '</span>')
           + '<div class="grow"><div style="font-weight:700;font-size:14px">' + esc(l.name) + '</div><div class="muted num">' + l.qty + ' × ' + money(l.price) + '</div></div>'
           + '<div class="num" style="font-weight:800">' + money(l.subtotal) + '</div></div>';
       }).join("");
+      var meta = paid ? "دُفعت " + esc(fmtDate(v.paid_date)) + (v.payment_method ? " · " + esc(v.payment_method) : "")
+        : cancelled ? (v.next ? "عُدّلت" : "أُلغيت") + (v.cancel && v.cancel.date ? " " + esc(fmtDate(v.cancel.date)) : "")
+        : v.expiry ? (live ? "اللينك صالح حتى " : "انتهى اللينك ") + esc(fmtDate(v.expiry)) : "";
+      // ما يجب أن يعرفه البائع قبل أي شيء: دفعٌ بعد الإلغاء، أو فاتورةٌ من نفس اللينك دُفعت، أو أنها عُدّلت/أُلغيت
+      var notes = (v.paid_after_cancel ? '<div class="note bad">دفع العميل هذه الفاتورة بعدما ' + (v.next ? "عُدّلت" : "أُلغيت")
+          + '. راجعها مع المدير: تسليم المنتجات أو استرجاع المبلغ.</div>' : '')
+        + (v.chain_paid && !paid ? '<div class="note bad">دفع العميل الفاتورة <span class="num">#' + esc(v.chain_paid.invoice_id) + '</span> من نفس اللينك — لا تحصّل هذه قبل مراجعة المدير.'
+          + '<button class="linkbtn" data-goinv="' + v.chain_paid.id + '">فتح الفاتورة المدفوعة</button></div>' : '')
+        + (cancelled && v.next ? '<div class="note info">عُدّلت هذه الفاتورة، ورابط العميل يفتح الجديدة <span class="num">#' + esc(v.next.invoice_id) + '</span>.'
+          + '<button class="linkbtn" data-goinv="' + v.next.id + '">فتح الفاتورة الجديدة</button></div>' : '')
+        + (cancelled && !v.next && !paid ? '<div class="note bad">أُلغيت الفاتورة' + (v.cancel && v.cancel.by ? ' — <b translate="no">' + esc(v.cancel.by) + '</b>' : '')
+          + (v.cancel && v.cancel.reason ? '<br>السبب: <b translate="no">' + esc(v.cancel.reason) + '</b>' : '') + '<br>رابط العميل يقول إنها أُلغيت.</div>' : '');
       main.innerHTML = '<div class="h1"><button class="icon-btn" id="bk" aria-label="رجوع">' + ICON.back + '</button><span class="grow">فاتورة #' + esc(v.invoice_id) + '</span>'
         + (paid ? "" : '<button class="icon-btn" id="ref" aria-label="تحديث حالة الدفع">' + ICON.refresh + '</button>') + '</div>'
-        + '<div class="hero"><div class="row between"><span style="font-weight:700">' + esc(v.partner || "—") + '</span>' + pill(MF, v.status) + '</div>'
+        + '<div class="hero"><div class="row between"><span style="font-weight:700">' + esc(v.partner || "—") + '</span>'
+        + (cancelled && v.next ? '<span class="pill p-info">عُدّلت</span>' : pill(MF, v.status)) + '</div>'
         + '<div class="big num">' + money(v.amount) + '</div>'
-        + '<div class="meta num">' + (paid ? "دُفعت " + esc(fmtDate(v.paid_date)) + (v.payment_method ? " · " + esc(v.payment_method) : "")
-            : (v.expiry ? "اللينك صالح حتى " + esc(fmtDate(v.expiry)) : "")) + '</div>'
-        + '<div class="steps">' + step("أُنشئت", true) + '<span class="ln' + (paid ? " done" : "") + '"></span>' + step("دُفعت", paid)
-        + '<span class="ln' + (dl === "delivered" ? " done" : "") + '"></span>' + step("سُلِّمت", dl === "delivered") + '</div></div>'
+        + '<div class="meta num">' + meta + '</div>'
+        + (cancelled ? '' : '<div class="steps">' + step("أُنشئت", true) + '<span class="ln' + (paid ? " done" : "") + '"></span>' + step("دُفعت", paid)
+          + '<span class="ln' + (dl === "delivered" ? " done" : "") + '"></span>' + step("سُلِّمت", dl === "delivered") + '</div>') + '</div>'
+        + notes
         + (DLV[dl] ? '<div class="card row between"><span class="muted">التسليم من المخزن</span>' + pill(DLV, dl) + '</div>' : "")
         + '<div class="card"><div class="h2">الأصناف</div>' + (lines || '<div class="muted">لا أصناف</div>')
         + (v.pickup ? '<div class="kv"><span>يستلم من</span><span>' + esc(v.pickup) + '</span></div>'
@@ -1028,17 +1048,53 @@
         + '<div class="tot-row"><b>الإجمالي (شامل الضريبة)</b><b class="num" style="font-size:17px">' + money(v.amount) + '</b></div></div>'
         + '<div class="card">' + (v.phone ? '<div class="kv"><span>جوال العميل</span><span dir="ltr" class="num">' + esc(v.phone) + '</span></div>' : '')
         + (v.seller ? '<div class="kv"><span>البائع</span><span>' + esc(v.seller) + '</span></div>' : '')
-        + '<div class="kv"><span>أُنشئت</span><span class="num">' + esc(fmtDate(v.created)) + '</span></div></div>'
+        + '<div class="kv"><span>أُنشئت</span><span class="num">' + esc(fmtDate(v.created)) + '</span></div>'
+        + (v.previous ? '<div class="kv"><span>عُدّلت من</span><button class="linkbtn num" data-goinv="' + v.previous.id + '" style="width:auto;padding:0">#' + esc(v.previous.invoice_id) + '</button></div>' : '')
+        + '</div>'
         + (paid ? '<div class="card row" style="color:var(--good);font-weight:800;justify-content:center;gap:8px">' + ICON.check + ' دفع العميل — الفاتورة مسجّلة في أودو</div>'
-            : '<button class="btn wa" id="share" style="margin-bottom:10px">' + ICON.wa + ' إرسال لينك الدفع للعميل</button>'
-              + '<button class="btn soft" id="copyL">' + ICON.copy + ' نسخ رابط الدفع</button>');
+            : live && !cancelled ? '<button class="btn wa" id="share" style="margin-bottom:10px">' + ICON.wa + ' إرسال لينك الدفع للعميل</button>'
+              + '<button class="btn soft" id="copyL" style="margin-bottom:10px">' + ICON.copy + ' نسخ رابط الدفع</button>' : '')
+        // قبل الدفع فقط (أودو يحدّد can ويتأكد من ماي فاتورة عند الضغط): التعديل يجدّد لينكًا منتهيًا أيضًا
+        + (can2.edit ? '<button class="btn soft" id="editL" style="margin-bottom:10px">' + (live ? "تعديل الفاتورة" : "تعديل الفاتورة وتجديد اللينك") + '</button>' : '')
+        + (can2.cancel ? '<button class="linkbtn" id="cancelL" style="color:var(--bad)">إلغاء الفاتورة</button>' : '');
       $("#bk").onclick = screenInvoices;
       wireThumbs(main);
+      $$("[data-goinv]", main).forEach(function(b){ b.onclick = function(){ screenInvoice(+b.getAttribute("data-goinv")); }; });
       if ($("#ref")) $("#ref").onclick = function(){ toast("جارٍ التحديث من ماي فاتورة…"); screenInvoice(id, {refresh: true}); };
       if ($("#share")) $("#share").onclick = function(){ openShare(v); };
       if ($("#copyL")) $("#copyL").onclick = function(){ copyText(v.url, "نُسخ رابط الدفع"); };
-      if (opts.share && !paid) openShare(v);
+      if ($("#editL")) $("#editL").onclick = function(){ startLinkEdit(v); };
+      if ($("#cancelL")) $("#cancelL").onclick = function(){ cancelLink(v, this); };
+      if (opts.share && live && !cancelled) openShare(v);
     }).catch(function(e){ main.innerHTML = '<div class="empty"><b>تعذّر</b>' + esc(e.message) + '</div>'; });
+  }
+
+  // ════════════ إلغاء الفاتورة وتعديلها قبل الدفع ════════════
+  // ماي فاتورة لا تلغي فاتورةً ولا تغيّر مبلغها: رابط العميل رابطُنا (pos…/pay/…). الإلغاء يُغلقه («أُلغيت»)، والتعديل
+  // فاتورةٌ جديدة يفتحها الرابط نفسه. وأودو يسأل ماي فاتورة أولًا: لو دفع العميل في الأثناء يرفض وتُفتح مدفوعة.
+  function cancelLink(v, btn){
+    var reason = prompt("إلغاء الفاتورة؟ رابط الدفع عند العميل سيقول إنها أُلغيت. سبب الإلغاء (اختياري):", "");
+    if (reason === null) return;
+    btn.disabled = true; toast("جارٍ التأكد من ماي فاتورة…");
+    api("/mf-links/" + v.id + "/cancel", {method: "POST", body: {reason: reason}})
+      .then(function(){ toast("أُلغيت الفاتورة"); screenInvoice(v.id); })
+      .catch(function(e){ toast(e.message); if (e.data && e.data.paid) screenInvoice(v.id); else btn.disabled = false; });
+  }
+  // السلة = أصنافها بلا سطر الشحن، وشحنها ومعرضها وملاحظتها كما هي؛ والعميل لا يتغيّر (لعميلٍ آخر: ألغها وأنشئ غيرها)
+  function startLinkEdit(v){
+    if (!elink && (cart.length || iorder) && !confirm("في السلة منتجات لم تُحفظ — تفريغها وفتح الفاتورة للتعديل؟")) return;
+    if (iorder){ var o = leaveEditing(); api("/pos-orders/" + o.id + "/release", {method: "POST"}).catch(function(){}); }
+    mode = "ext"; elink = v; note = v.note || ""; custPhone = ""; taxFree = {on: false, gb: ""}; staffSale = {on: false, emp: null, pay: "cash"};
+    customer = {id: v.partner_id, name: v.partner, phone: v.phone};
+    shipping = v.carrier_id ? {carrier_id: v.carrier_id, name: v.carrier, pickup: !!v.carrier_pickup,
+      price: v.carrier_pickup ? 0 : (Number(v.shipping) || null), branch_id: v.pickup_id || null, branch: v.pickup || "", atBranch: false} : null;
+    cart = (v.lines || []).filter(function(l){ return !l.shipping && l.product_id; }).map(function(l){
+      return {product_id: l.product_id, name: l.name, code: l.code || "", price: l.price, base: l.listed, incl0: l.listed || l.price, qty: l.qty, max: null}; });
+    updateCartUI(); screenNew();
+  }
+  function leaveLinkEdit(){
+    var v = elink; elink = null; cart = []; customer = null; shipping = null; note = ""; updateCartUI();
+    return v;
   }
 
   // ════════════ إرسال لينك الدفع ════════════
@@ -1068,8 +1124,11 @@
   function screenNew(){
     if (isInt()){ screenNewInternal(); return; }
     view = {name: "new"}; setNav("new");
-    main.innerHTML = '<div class="h1"><span class="grow">فاتورة جديدة</span></div>' + modeSegHtml()
+    main.innerHTML = '<div class="h1">' + (elink ? '<button class="icon-btn" id="bk" aria-label="رجوع">' + ICON.back + '</button>' : '')
+      + '<span class="grow">' + (elink ? 'تعديل الفاتورة <span class="num">#' + esc(elink.invoice_id) + '</span>' : "فاتورة جديدة") + '</span></div>' + modeSegHtml()
       + (can("create_link") ? '' : '<div class="note">لا صلاحية لك لإنشاء لينكات الدفع — اطلبها من مدير المبيعات.</div>')
+      + (!elink ? '' : elink.fixed_link ? '<div class="note info">يُحفظ التعديل فاتورةً جديدة في ماي فاتورة، ورابط الدفع الذي عند العميل يفتح المبلغ الجديد.</div>'
+        : '<div class="note">يُحفظ التعديل فاتورةً جديدة برابط دفعٍ جديد ترسله للعميل. واللينك القديم يبقى يقبل الدفع في ماي فاتورة حتى ينتهي.</div>')
       + '<div class="card" id="custBox"></div>'
       + '<div class="card"><div class="h2"><span class="grow">المنتجات</span>'
       + '<button class="icon-btn" id="scanHere" aria-label="مسح باركود">' + ICON.scan + '</button>'
@@ -1078,10 +1137,14 @@
       + '<div class="card"><div class="lbl">ملاحظة داخلية (اختياري — لا تظهر للعميل)</div><textarea id="note" rows="2">' + esc(note) + '</textarea></div>'
       + '<div class="card" id="sumBox"></div>'
       + '<button class="btn gold" id="createLink"' + (can("create_link") ? '' : ' disabled') + '>' + ICON.wa + ' إنشاء لينك الدفع وإرساله</button>'
-      + (can("create_quotation") ? '<button class="linkbtn" id="createOrder">أو إنشاء عرض سعر في أودو</button>' : '');
+      + (elink ? '<button class="linkbtn" id="dropEdit">رجوع بدون حفظ</button>'
+        : can("create_quotation") ? '<button class="linkbtn" id="createOrder">أو إنشاء عرض سعر في أودو</button>' : '');
     wireNewCommon();
     $("#createLink").onclick = doCreateLink;
     if ($("#createOrder")) $("#createOrder").onclick = doCreateOrder;
+    var drop = function(){ var v = leaveLinkEdit(); screenInvoice(v.id); };
+    if ($("#bk")) $("#bk").onclick = drop;
+    if ($("#dropEdit")) $("#dropEdit").onclick = drop;
     renderCust(); renderShipping(); updateCartUI(); renderCreateBtn();
   }
   function wireNewCommon(){
@@ -1092,7 +1155,7 @@
   }
   // نوع العميل: يظهر لمن له المساران معًا
   function modeSegHtml(){
-    if (!(can("internal") && can("create_link")) || iorder) return "";
+    if (!(can("internal") && can("create_link")) || iorder || elink) return "";
     return '<div class="seg"><button data-mode="int" class="' + (isInt() ? "on" : "") + '">عميل داخلي (المعرض)</button>'
       + '<button data-mode="ext" class="' + (isInt() ? "" : "on") + '">عميل خارجي (لينك دفع)</button></div>';
   }
@@ -1110,9 +1173,10 @@
     if (customer){
       box.innerHTML = '<div class="row"><div class="avatar">' + esc(initials(customer.name)) + '</div><div class="grow"><div style="font-weight:800">' + esc(customer.name) + '</div>'
         + '<div class="muted num" dir="ltr" style="text-align:right">' + esc(customer.phone || "بلا جوال") + '</div></div>'
-        + '<button class="btn soft sm" id="chCust">تغيير</button></div>'
+        // في تعديل الفاتورة لا يتغيّر العميل: لعميلٍ آخر تُلغى وتُنشأ غيرها
+        + (elink ? '<span class="muted" style="font-size:12px">العميل لا يتغيّر</span>' : '<button class="btn soft sm" id="chCust">تغيير</button>') + '</div>'
         + (isInt() && !must ? '<button class="linkbtn" id="noCust" style="padding:10px 0 0">بدون اسم</button>' : '');
-      $("#chCust").onclick = openCustomerPicker;
+      if ($("#chCust")) $("#chCust").onclick = openCustomerPicker;
       if ($("#noCust")) $("#noCust").onclick = function(){ customer = null; renderCust(); };
     } else {
       box.innerHTML = '<button class="btn soft" id="pickCust" style="border-style:dashed;padding:18px">' + ICON.user + ' اختر العميل' + (can("create_customer") ? ' أو أضف جديدًا' : '')
@@ -1228,7 +1292,7 @@
     if (!shipping){ box.innerHTML = ""; return; }
     if (shipping.pickup){
       box.innerHTML = '<div class="lbl" style="margin-top:12px">يستلم من معرض</div><div class="chips" id="brChips"><div class="skel" style="height:36px;width:100%"></div></div>'
-        + (can("pay_at_branch") ? '<label class="row" style="gap:10px;cursor:pointer;margin-top:12px"><input type="checkbox" id="atBranch"' + (shipping.atBranch ? " checked" : "") + ' style="width:20px;height:20px;flex:none">'
+        + (can("pay_at_branch") && !elink ? '<label class="row" style="gap:10px;cursor:pointer;margin-top:12px"><input type="checkbox" id="atBranch"' + (shipping.atBranch ? " checked" : "") + ' style="width:20px;height:20px;flex:none">'
           + '<span class="grow"><b>يدفع ويستلم من المعرض (بدون لينك)</b><span class="muted" style="display:block">الطلب يوصل «الوارد» في المعرض بإشعار، والعميل يدفع للكاشير ويستلم هناك برقم جواله.</span></span></label>' : '');
       if ($("#atBranch", box)) $("#atBranch", box).onchange = function(){ shipping.atBranch = this.checked; renderSum(); renderCreateBtn(); };
       loadPickupBranches().then(function(rows){
@@ -1250,12 +1314,12 @@
       $("#shipBox").classList.remove("need"); renderSum(); };
   }
   // زر الإنشاء: لينك دفع، أو إرسال الطلب للمعرض («يدفع ويستلم من المعرض»)
-  function atBranchOn(){ return !!(shipping && shipping.pickup && shipping.atBranch && can("pay_at_branch")); }
+  function atBranchOn(){ return !!(shipping && shipping.pickup && shipping.atBranch && can("pay_at_branch") && !elink); }
   function renderCreateBtn(){
     var btn = $("#createLink"); if (!btn || btn.getAttribute("data-busy")) return;
     var at = atBranchOn();
     btn.disabled = !(at || can("create_link"));
-    btn.innerHTML = at ? ICON.truck + " إرسال الطلب للمعرض" : ICON.wa + " إنشاء لينك الدفع وإرساله";
+    btn.innerHTML = at ? ICON.truck + " إرسال الطلب للمعرض" : elink ? ICON.check + " حفظ التعديل" : ICON.wa + " إنشاء لينك الدفع وإرساله";
     if ($("#createOrder")) $("#createOrder").hidden = at;
   }
   // يتحقّق من الشحن قبل الإرسال لأودو، ويحدّد خانته بالأحمر
@@ -1304,17 +1368,26 @@
     var lines = cart.map(function(l){ return {product_id: l.product_id, qty: l.qty, price_unit: l.price}; });
     var btn = $("#createLink"); btn.disabled = true; btn.setAttribute("data-busy", "1");
     btn.innerHTML = '<span class="spin" style="width:18px;height:18px;margin:0;border-width:2px;border-top-color:#fff"></span> '
-      + (at ? "جارٍ إرسال الطلب للمعرض…" : "جارٍ إنشاء الفاتورة في ماي فاتورة…");
+      + (at ? "جارٍ إرسال الطلب للمعرض…" : elink ? "جارٍ حفظ التعديل في ماي فاتورة…" : "جارٍ إنشاء الفاتورة في ماي فاتورة…");
     var done = function(){ cart = []; customer = null; shipping = null; note = ""; updateCartUI(); };
     var failed = function(e){ toast(e.message); btn.removeAttribute("data-busy"); renderCreateBtn(); };
+    var ship = {carrier_id: shipping.carrier_id, price: shipping.pickup ? 0 : shipping.price, pickup_config_id: shipping.pickup ? shipping.branch_id : false};
+    if (elink){
+      // فاتورةٌ جديدة يفتحها رابط العميل نفسه؛ ولينكٌ من قبل الرابط الثابت (new_link) يُرسل للعميل من جديد
+      var v0 = elink;
+      api("/mf-links/" + v0.id + "/edit", {method: "POST", body: {note: note, lines: lines, shipping: ship}})
+        .then(function(d){ leaveLinkEdit(); toast(d.new_link ? "عُدّلت الفاتورة — أرسل اللينك الجديد للعميل" : "عُدّلت الفاتورة — رابط العميل يفتح المبلغ الجديد");
+          screenInvoice(d.id, {share: !!d.new_link}); })
+        .catch(function(e){ if (e.data && e.data.paid){ leaveLinkEdit(); toast(e.message); screenInvoice(v0.id); return; } failed(e); });
+      return;
+    }
     if (at){
       api("/pickup-orders", {method: "POST", body: {partner_id: customer.id, note: note, lines: lines, config_id: shipping.branch_id}})
         .then(function(o){ toast("وصل الطلب " + o.branch); done(); screenPickupSent(o); })
         .catch(failed);
       return;
     }
-    api("/mf-links", {method: "POST", body: {partner_id: customer.id, note: note, lines: lines,
-      shipping: {carrier_id: shipping.carrier_id, price: shipping.pickup ? 0 : shipping.price, pickup_config_id: shipping.pickup ? shipping.branch_id : false}}})
+    api("/mf-links", {method: "POST", body: {partner_id: customer.id, note: note, lines: lines, shipping: ship}})
       .then(function(d){ toast("أُنشئت الفاتورة " + d.invoice_id); done(); screenInvoice(d.id, {share: true}); })
       .catch(failed);
   }

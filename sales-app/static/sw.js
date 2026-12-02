@@ -2,9 +2,10 @@
 //   • الصفحة: من الشبكة أولًا (فيصل كل تحديث فورًا)، ومن الكاش إن انقطع النت.
 //   • الملفات الثابتة والخطوط: من الكاش أولًا.
 //   • /api/*: من الشبكة دائمًا — لا تُخزَّن بيانات الفواتير والأسعار أبدًا.
-const VERSION = "sales-3.127.0";
+//   • /pay/*: رابط الدفع الذي يصل العميل — لا يمسّه عامل الخدمة (تحويلٌ لماي فاتورة، لا صفحة التطبيق).
+const VERSION = "sales-3.128.0";
 // ترجمة إشعارات الجوال بلغة التطبيق (يحفظها التطبيق في كاش «sales-prefs»). إن تعذّر تحميلها بقيت عربية.
-try { importScripts("/static/i18n-dict.js?v=3.127.0", "/static/i18n.js?v=3.101.0"); } catch (err) { /* عربي كما هو */ }
+try { importScripts("/static/i18n-dict.js?v=3.128.0", "/static/i18n.js?v=3.101.0"); } catch (err) { /* عربي كما هو */ }
 const PREFS = "sales-prefs";
 const appLang = () => caches.open(PREFS).then((c) => c.match("/__lang")).then((r) => (r ? r.text() : "ar")).catch(() => "ar");
 const SHELL = ["/", "/static/logo.png", "/static/emblem.png", "/static/icons/icon-192.png",
@@ -24,7 +25,7 @@ self.addEventListener("fetch", (e) => {
   const req = e.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
-  if (url.origin === self.location.origin && url.pathname.startsWith("/api/")) return;
+  if (url.origin === self.location.origin && (url.pathname.startsWith("/api/") || url.pathname.startsWith("/pay/"))) return;
   if (req.mode === "navigate") {
     e.respondWith(fetch(req).then((res) => {
       const copy = res.clone();
