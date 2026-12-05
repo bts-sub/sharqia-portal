@@ -3596,18 +3596,26 @@
     }).catch(function(e){ toast(e.message); btn.disabled = false; });
   }
   // كودٌ واحد بالكاميرا (باركود الإيصال، أو باركود تطبيق Global Blue): أول قراءة تُرجَع لـonCode
-  function openCodeScanner(title, hint, onCode){
+  // manual: زرٌّ تحت الكاميرا يكتب الكود يدويًا (باركودٌ تالف أو كاميرا لا تقرؤه)
+  function openCodeScanner(title, hint, onCode, manual){
     closeSheets();
     var el = document.createElement("div"); el.className = "scan";
     el.innerHTML = '<div id="reader"></div><div class="shade"><div class="frame"><i></i><i></i><i></i><i></i><span class="laser"></span></div></div>'
       + '<div class="tb"><button class="round" id="sx" aria-label="إغلاق">' + ICON.close + '</button><b>' + esc(title) + '</b>'
       + '<button class="round" id="torch" aria-label="الفلاش" hidden>' + ICON.torch + '</button></div>'
-      + '<div class="bottom"><div class="hint" id="shint">' + esc(hint) + '</div></div>';
+      + '<div class="bottom"><div class="hint" id="shint">' + esc(hint) + '</div>'
+      + (manual ? '<div class="manual"><input id="mcode" dir="ltr" autocomplete="off" autocapitalize="characters" placeholder="أو اكتب الكود يدويًا">'
+        + '<button class="btn gold sm" id="mgo">' + esc(manual) + '</button></div>' : '') + '</div>';
     document.body.appendChild(el);
     var cam = null, done = false;
     function close(){ if (cam) cam.stop(); el.remove(); }
+    function take(code){ if (done) return; done = true; close(); onCode(code); }
     $("#sx", el).onclick = close;
-    cam = startCamera(el, LINEAR, function(code){ if (done) return; done = true; beep(true); vibrate(60); close(); onCode(code); });
+    if (manual){
+      $("#mgo", el).onclick = function(){ var v = $("#mcode", el).value.trim(); if (v) take(v); else $("#mcode", el).focus(); };
+      $("#mcode", el).onkeydown = function(e){ if (e.key === "Enter") $("#mgo", el).click(); };
+    }
+    cam = startCamera(el, LINEAR, function(code){ if (done) return; beep(true); vibrate(60); take(code); });
   }
 
   // ════════════ استلام مخزن الفرع واعتماد الجودة ════════════
@@ -4351,9 +4359,12 @@
   function tlRowHtml(t){
     return '<div class="li" data-tl="' + t.id + '"><div class="avatar">' + (t.kind === "tailor" ? ICON.sc : ICON.ru) + '</div>'
       + '<div class="grow"><div class="row" style="gap:8px"><b class="num" dir="ltr">' + esc(t.name) + '</b><span class="ellip" style="font-weight:700">' + esc(t.customer) + '</span></div>'
-      + '<div class="muted ellip">' + (isFactory() ? esc(t.branch) + " · " : "") + esc(t.summary) + '</div></div>'
+      + '<div class="muted ellip">' + (isFactory() ? esc(t.branch) + (tlAway(t) ? " ← " + esc(t.handover) : "") + " · " : "")
+      + esc(t.summary) + (!isFactory() && tlAway(t) ? " · " + (me.pos && t.handover === me.pos.name ? "من " + esc(t.branch) : "يستلم من " + esc(t.handover)) : "") + '</div></div>'
       + '<div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end">' + tlDuePill(t) + pill(TLS, t.state) + '</div></div>';
   }
+  // يُستلم من فرعٍ غير الذي فُتح فيه
+  function tlAway(t){ return t.delivery === "branch" && t.handover && t.handover !== t.branch; }
   function wireTlRows(root){ $$("[data-tl]", root).forEach(function(el){ el.onclick = function(){ screenTailorOrder(+el.getAttribute("data-tl")); }; }); }
   function tlSetupLoad(){
     return tlSetup ? Promise.resolve(tlSetup) : api("/tailor/setup").then(function(s){ tlSetup = s; return s; });
@@ -4384,7 +4395,7 @@
     var q = $("#tlQ"), t;
     q.oninput = function(){ clearTimeout(t); t = setTimeout(function(){ tlLoad(q.value.trim()); }, 350); };
     q.onkeydown = function(e){ if (e.key === "Enter"){ clearTimeout(t); tlFind(q.value.trim()); } };
-    $("#tlScan").onclick = function(){ openCodeScanner("امسح باركود التذكرة", "الباركود تحت التذكرة (TL…)", tlFind); };
+    $("#tlScan").onclick = function(){ openCodeScanner("امسح باركود التذكرة", "الباركود تحت التذكرة (TL…)", tlFind, "فتح"); };
     tlLoad("");
     api("/tailor/counts").then(function(c){
       if (view.name !== "tailor") return;
@@ -4445,7 +4456,8 @@
       + (t.photos && t.photos.length ? '<div class="card"><div class="h2">الصور</div><div class="tl-photos">' + t.photos.map(function(src, i){
           return '<button class="tl-photo" data-ph="' + i + '" style="padding:0"><img src="' + src + '" alt="صورة ' + (i + 1) + '"></button>'; }).join("") + '</div></div>' : "")
       + '<div class="card"><div class="h2">التسليم</div>' + kv("الموعد", esc(t.due_full) + (t.time_label ? " · " + esc(t.time_label) : ""))
-      + kv("المكان", t.delivery === "ship" ? "شحن" : "من الفرع — " + esc(t.branch))
+      + kv("المكان", t.delivery === "ship" ? "شحن" + (t.carrier ? " — " + esc(t.carrier) : "") : "من الفرع — " + esc(t.handover || t.branch))
+      + (t.delivery === "branch" && t.handover && t.handover !== t.branch ? kv("فُتح في", esc(t.branch)) : "")
       + (t.delivery === "ship" ? kv("الدولة", esc(ship.country)) + kv("المدينة", esc(ship.city)) + kv("الرمز البريدي", esc(ship.zip)) + kv("العنوان", esc(ship.address)) : "")
       + kv("البائع", esc(t.seller)) + '</div>'
       + (fac ? "" : '<div class="card"><div class="h2">المبلغ</div>' + kv("التكلفة", '<span class="num">' + money(t.cost) + '</span>')
@@ -4526,7 +4538,7 @@
   function tlNew(kind){
     var d = new Date(); d.setDate(d.getDate() + (kind === "tailor" ? 7 : 1));
     return {kind: kind, customer: null, product: null, color: "", scarf: kind === "tailor", origin: null, abaya: "", svc: {}, m: {},
-      photos: [], note: "", due: tlIso(d), time: "17:00", delivery: "branch", ship: {country: "", city: "", zip: "", address: ""},
+      photos: [], note: "", due: tlIso(d), time: "17:00", delivery: "branch", pickup: null, carrier: null, ship: {country: "", city: "", zip: "", address: ""},
       ship_fee: "", cost: "", deposit: "", prefill: null, busy: false};
   }
   function tlIso(d){ return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
@@ -4614,7 +4626,7 @@
       openCodeScanner("امسح باركود الموديل", "الموديل المعروض الذي تفصّل العميلة مثله", function(code){
         api("/products/by-code/" + encodeURIComponent(code) + "?scope=pos").then(function(p){
           if (!isProduct(p)) throw new Error("لم يُعثر على الموديل"); pick(p); }).catch(function(e){ toast(e.message); });
-      });
+      }, "اختيار");
     };
     $("#tlMFind", box).onclick = function(){
       var ov = sheet("الموديل", '<div class="search"><div class="field">' + ICON.search + '<input id="tmq" placeholder="الاسم أو الكود"></div></div><div id="tmres"></div>');
@@ -4661,7 +4673,7 @@
     };
     $("#tlInvGo", box).onclick = function(){ go($("#tlInv", box).value); };
     $("#tlInv", box).onkeydown = function(e){ if (e.key === "Enter") go(this.value); };
-    $("#tlInvScan", box).onclick = function(){ openCodeScanner("امسح باركود الإيصال", "الباركود في آخر إيصال الكاشير", function(code){ $("#tlInv", box).value = code; go(code); }); };
+    $("#tlInvScan", box).onclick = function(){ openCodeScanner("امسح باركود الإيصال", "الباركود في آخر إيصال الكاشير", function(code){ $("#tlInv", box).value = code; go(code); }, "بحث"); };
   }
   function renderTlSvc(){
     var box = $("#tlSvc"); if (!box) return;
@@ -4773,12 +4785,42 @@
       + '<div class="quick" style="margin-top:0"><div><div class="lbl">التاريخ</div><input type="date" id="tlDue" value="' + esc(tl.due) + '" min="' + esc(tlSetup.today) + '"></div>'
       + '<div><div class="lbl">الوقت</div><input type="time" id="tlTime" value="' + esc(tl.time) + '"></div></div>'
       + '<div class="lbl" style="margin-top:12px">مكان التسليم</div><div class="seg" id="tlWhere" style="margin:0"><button data-w="branch" class="' + (ship ? "" : "on") + '">من الفرع</button><button data-w="ship" class="' + (ship ? "on" : "") + '">شحن</button></div>'
-      + (ship ? '<div class="tl-ship">' + fld("country", "الدولة", "إندونيسيا") + fld("city", "المدينة", "جاكرتا") + fld("zip", "الرمز البريدي", "10220", true) + fld("address", "العنوان", "الشارع والمبنى") + '</div>' : '');
+      + (ship ? '<div class="lbl" style="margin-top:12px">شركة الشحن</div><div class="chips" id="tlCar"><div class="skel" style="height:36px;width:100%"></div></div>'
+          + '<div class="tl-ship">' + fld("country", "الدولة", "إندونيسيا") + fld("city", "المدينة", "جاكرتا") + fld("zip", "الرمز البريدي", "10220", true) + fld("address", "العنوان", "الشارع والمبنى") + '</div>'
+        : '<div class="lbl" style="margin-top:12px">يستلم من فرع</div><div id="tlBr"><div class="skel" style="height:36px;width:100%"></div></div>');
     $$("[data-day]", box).forEach(function(b){ b.onclick = function(){ tl.due = b.getAttribute("data-day"); renderTlDelivery(); }; });
     $("#tlDue", box).onchange = function(){ tl.due = this.value; renderTlDelivery(); };
     $("#tlTime", box).onchange = function(){ tl.time = this.value; };
     $$("#tlWhere button", box).forEach(function(b){ b.onclick = function(){ tl.delivery = b.getAttribute("data-w"); renderTlDelivery(); renderTlMoney(); }; });
     $$("[data-sh]", box).forEach(function(inp){ inp.oninput = function(){ tl.ship[inp.getAttribute("data-sh")] = this.value; }; });
+    if (ship) loadCarriers().then(function(rows){
+      var el = $("#tlCar", box); if (!el) return;
+      rows = rows.filter(function(c){ return !c.pickup; });
+      el.innerHTML = rows.map(function(c){ return '<button class="chip' + (tl.carrier && tl.carrier.id === c.id ? " on" : "") + '" data-car="' + c.id + '">' + esc(c.name) + '</button>'; }).join("")
+        || '<div class="muted">لا شركات شحن — يضيفها المدير من أودو.</div>';
+      $$("[data-car]", el).forEach(function(b){ b.onclick = function(){
+        var c = rows.filter(function(x){ return x.id === +b.getAttribute("data-car"); })[0];
+        tl.carrier = {id: c.id, name: c.name};
+        $$("[data-car]", el).forEach(function(x){ x.classList.toggle("on", x === b); }); }; });
+    }).catch(function(e){ if ($("#tlCar", box)) $("#tlCar", box).innerHTML = '<div class="muted">' + esc(e.message) + '</div>'; });
+    else loadPickupBranches().then(function(rows){
+      var el = $("#tlBr", box); if (!el) return;
+      if (!tl.pickup){ var mine = rows.filter(function(b){ return b.mine; })[0]; if (mine) tl.pickup = {id: mine.id, name: mine.name}; }
+      // فروع المدينة الواحدة معًا (فروع المدينة، فروع مكة)، ومدينة البائع أولًا
+      var groups = [], at = {};
+      rows.forEach(function(b){ var c = b.city || ""; if (!(c in at)){ at[c] = groups.length; groups.push({city: c, rows: []}); } groups[at[c]].rows.push(b); });
+      var myCity = (rows.filter(function(b){ return b.mine; })[0] || {}).city;
+      groups.sort(function(a, b){ return (b.city === myCity) - (a.city === myCity); });
+      el.innerHTML = groups.map(function(g){
+        return (groups.length > 1 ? '<div class="muted" style="font-weight:700;margin:8px 2px 6px">' + (g.city ? "فروع " + esc(g.city) : "فروع أخرى") + '</div>' : '')
+          + '<div class="chips">' + g.rows.map(function(b){
+            return '<button class="chip' + (tl.pickup && tl.pickup.id === b.id ? " on" : "") + '" data-br="' + b.id + '">' + esc(b.name) + (b.mine ? ' <span class="muted">(فرعك)</span>' : '') + '</button>'; }).join("") + '</div>';
+      }).join("") || '<div class="muted">لا معارض.</div>';
+      $$("[data-br]", el).forEach(function(b){ b.onclick = function(){
+        var r = rows.filter(function(x){ return x.id === +b.getAttribute("data-br"); })[0];
+        tl.pickup = {id: r.id, name: r.name};
+        $$("[data-br]", el).forEach(function(x){ x.classList.toggle("on", x === b); }); }; });
+    }).catch(function(e){ if ($("#tlBr", box)) $("#tlBr", box).innerHTML = '<div class="muted">' + esc(e.message) + '</div>'; });
   }
   function renderTlMoney(){
     var box = $("#tlMoney"); if (!box) return;
@@ -4786,7 +4828,8 @@
     box.innerHTML = '<div class="h2">المبلغ <span class="muted" style="font-weight:600">(شامل الضريبة)</span></div>'
       + (alter ? '<div class="kv"><span>التكلفة (من قائمة الأسعار)</span><b class="num" id="tmCost"></b></div>'
         : '<div class="lbl">التكلفة</div><input id="tlCostIn" inputmode="decimal" dir="ltr" style="text-align:right" placeholder="0" value="' + esc(tl.cost) + '">')
-      + (ship ? '<div class="lbl" style="margin-top:10px">أجور البريد</div><input id="tlShipIn" inputmode="decimal" dir="ltr" style="text-align:right" placeholder="0" value="' + esc(tl.ship_fee) + '">' : '')
+      + (ship ? '<div class="lbl" style="margin-top:10px">أجور البريد' + (shipLimitText() ? ' <span class="muted" style="font-weight:600">(' + esc(shipLimitText()) + ')</span>' : '') + '</div>'
+        + '<input id="tlShipIn" inputmode="decimal" dir="ltr" style="text-align:right" placeholder="0" value="' + esc(tl.ship_fee) + '">' : '')
       + '<div class="lbl" style="margin-top:10px">العربون</div><input id="tlDepIn" inputmode="decimal" dir="ltr" style="text-align:right" placeholder="0" value="' + esc(tl.deposit) + '">'
       + '<div class="row" style="gap:6px;margin-top:8px" id="tlDepQuick"></div>'
       + '<div class="kv" style="font-size:16px;margin-top:8px"><span>الباقي</span><b class="num" id="tmBal" style="color:var(--gold-t)"></b></div>';
@@ -4820,7 +4863,10 @@
       if (miss2.length) p.push("اكتب المقاس في دائرة: " + miss2.join("، "));
     }
     if (!tl.due) p.push("اختر تاريخ التسليم");
+    if (tl.delivery === "ship" && !tl.carrier) p.push("اختر شركة الشحن");
     if (tl.delivery === "ship" && !(tl.ship.country && tl.ship.city && tl.ship.address)) p.push("الشحن يحتاج الدولة والمدينة والعنوان");
+    if (tl.delivery === "ship" && !(tlNum(tl.ship_fee) > 0)) p.push("اكتب أجور البريد");
+    if (tl.delivery === "branch" && !tl.pickup) p.push("اختر الفرع اللي هيستلم منه العميل");
     var total = tlCost() + (tl.delivery === "ship" ? tlNum(tl.ship_fee) : 0);
     if (tlNum(tl.deposit) > total) p.push("العربون أكبر من التكلفة");
     return p;
@@ -4834,6 +4880,7 @@
       product_id: tl.product ? tl.product.id : false, color_code: tl.color, with_scarf: tl.kind === "tailor" && tl.scarf, note: tl.note,
       origin_id: tl.origin ? tl.origin.id : false, abaya: tl.abaya, service_ids: Object.keys(tl.svc).map(Number), measures: m,
       due_date: tl.due, due_time: tl.time, delivery: tl.delivery, ship: tl.ship, ship_fee: tlNum(tl.ship_fee), cost: tlNum(tl.cost),
+      pickup_config_id: tl.delivery === "branch" && tl.pickup ? tl.pickup.id : false, carrier_id: tl.delivery === "ship" && tl.carrier ? tl.carrier.id : false,
       deposit: tlNum(tl.deposit), photos: tl.photos}}).then(function(t){
       tl = null;
       toast(t.warning ? t.warning : t.state === "deposit" ? "اتحفظ " + t.name + " — العربون عند الكاشير" : "اتحفظ " + t.name + " — وصل المصنع");
@@ -4847,7 +4894,7 @@
     b.onclick = function(){ var n = b.getAttribute("data-nav"); closeSheets();
       if (n === "dash") screenDash(); else if (n === "invoices"){ if (can("internal")) screenInternal(); else screenInvoices(); }
       else if (n === "products") screenProducts(); else if (n === "new") screenNew();
-      else if (n === "scan"){ if (isFactory()) openCodeScanner("امسح باركود التذكرة", "الباركود تحت التذكرة (TL…)", tlFind); else openInquiry(); } };
+      else if (n === "scan"){ if (isFactory()) openCodeScanner("امسح باركود التذكرة", "الباركود تحت التذكرة (TL…)", tlFind, "فتح"); else openInquiry(); } };
   });
   $("#meBtn").onclick = openAccount;
 

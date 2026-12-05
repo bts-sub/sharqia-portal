@@ -1981,5 +1981,15 @@ self.I18N_DICT = {
 "لا يمكن هذا الإجراء على %(n)s الآن (%(s)s).":["This action isn't possible on %(n)s now (%(s)s).", "Cette action n'est pas possible sur %(n)s pour l'instant (%(s)s).", "%(n)s پر یہ کارروائی ابھی ممکن نہیں (%(s)s)۔"],
 "فاتورة العباية ليست من فرعك.":["The abaya's invoice is not from your branch.", "La facture de l'abaya n'est pas de votre succursale.", "عبایا کا بل آپ کی برانچ کا نہیں۔"],
 "دُفع العربون أو بدأ المصنع: الإلغاء من أودو مع ردّ العربون.":["The deposit is paid or the factory started: cancel from Odoo and refund the deposit.", "Acompte payé ou atelier commencé : annulez dans Odoo et remboursez l'acompte.", "ایڈوانس ادا ہو چکا یا فیکٹری شروع ہو گئی: اوڈو سے منسوخ کریں اور ایڈوانس واپس کریں۔"],
-"في الفرع":["At the branch", "En succursale", "برانچ میں"]
+"في الفرع":["At the branch", "En succursale", "برانچ میں"],
+"اختر الفرع اللي هيستلم منه العميل":["Choose the branch the customer will collect from", "Choisissez la succursale où le client récupère", "وہ برانچ منتخب کریں جہاں سے کسٹمر وصول کرے گا"],
+"اختر شركة الشحن":["Choose the shipping company", "Choisissez le transporteur", "شپنگ کمپنی منتخب کریں"],
+"اختر شركة الشحن.":["Choose the shipping company.", "Choisissez le transporteur.", "شپنگ کمپنی منتخب کریں۔"],
+"اختيار":["Choose", "Choisir", "منتخب کریں"],
+"اكتب أجور البريد":["Enter the postage", "Saisissez les frais de port", "ڈاک خرچ لکھیں"],
+"شركة الشحن":["Shipping company", "Transporteur", "شپنگ کمپنی"],
+"فُتح في":["Opened at", "Ouverte à", "کھولا گیا:"],
+"يستلم من فرع":["Collects from branch", "Retrait en succursale", "برانچ سے وصول کرے گا"],
+"استلمها في %(b)s وبلّغ العميل":["receive it at %(b)s and tell the customer", "recevez-la à %(b)s et prévenez le client", "%(b)s میں وصول کریں اور کسٹمر کو بتائیں"],
+"%(c)s · استلمها في %(b)s وبلّغ العميل":["%(c)s · receive it at %(b)s and tell the customer", "%(c)s · recevez-la à %(b)s et prévenez le client", "%(c)s · %(b)s میں وصول کریں اور کسٹمر کو بتائیں"]
 };

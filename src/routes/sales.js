@@ -640,6 +640,8 @@ function tailorVals(b) {
     note: s(b.note), origin_id: num(b.origin_id) || false, abaya: s(b.abaya, 120),
     service_ids: (Array.isArray(b.service_ids) ? b.service_ids : []).map((x) => num(x)).filter(Boolean).slice(0, 20),
     measures, due_date: s(b.due_date, 10), due_time: s(b.due_time, 5), delivery: b.delivery === "ship" ? "ship" : "branch",
+    // فرع الاستلام (من فروع المدينة ومكة) أو شركة الشحن من شركات التطبيق
+    pickup_config_id: num(b.pickup_config_id) || false, carrier_id: num(b.carrier_id) || false,
     ship: { country: s(ship.country, 120), city: s(ship.city, 120), zip: s(ship.zip, 20), address: s(ship.address, 120) },
     ship_fee: num(b.ship_fee), cost: num(b.cost), deposit: num(b.deposit),
     // الصور مصغّرةٌ في الجوال (data:image/jpeg) — ست على الأكثر
