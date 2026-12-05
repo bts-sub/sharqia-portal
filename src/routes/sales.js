@@ -623,6 +623,67 @@ r.post("/api/sales/return-requests/:id/decide", run(async (req, res) => {
     reason ? String(reason).slice(0, 200) : false]));
 }));
 
+// ───────────────────────── التفصيل والتعديل (طلبية خاصة / تقصير وتعديل) ─────────────────────────
+//   الفرع يفتح الطلب (المقاسات على الكروكي، والعربون للكاشير) ويسلّمه، والمصنع يستلمه ويجهّزه. أودو يفرض من يرى ماذا
+//   ومن يفعل ماذا (sharqia_sales_app_tailor)، والمصنع لا يصله سعر.
+const TAILOR_ACTIONS = "factory_receive|factory_ready|branch_receive|deliver|deposit_send|cancel";
+function tailorVals(b) {
+  const s = (v, n = 300) => (v == null ? "" : String(v)).slice(0, n);
+  const measures = {};
+  Object.entries(b.measures && typeof b.measures === "object" ? b.measures : {}).forEach(([k, v]) => {
+    if (/^[a-z_]{3,20}$/.test(k)) measures[k] = num(v);
+  });
+  const ship = b.ship && typeof b.ship === "object" ? b.ship : {};
+  return {
+    kind: s(b.kind, 10), partner_id: num(b.partner_id) || false, phone: s(b.phone, 40),
+    product_id: num(b.product_id) || false, color_code: s(b.color_code, 40), with_scarf: !!b.with_scarf,
+    note: s(b.note), origin_id: num(b.origin_id) || false, abaya: s(b.abaya, 120),
+    service_ids: (Array.isArray(b.service_ids) ? b.service_ids : []).map((x) => num(x)).filter(Boolean).slice(0, 20),
+    measures, due_date: s(b.due_date, 10), due_time: s(b.due_time, 5), delivery: b.delivery === "ship" ? "ship" : "branch",
+    ship: { country: s(ship.country, 120), city: s(ship.city, 120), zip: s(ship.zip, 20), address: s(ship.address, 120) },
+    ship_fee: num(b.ship_fee), cost: num(b.cost), deposit: num(b.deposit),
+    // الصور مصغّرةٌ في الجوال (data:image/jpeg) — ست على الأكثر
+    photos: (Array.isArray(b.photos) ? b.photos : []).filter((p) => typeof p === "string" && p.length < 7_000_000).slice(0, 6),
+  };
+}
+r.get("/api/sales/tailor/setup", run(async (req, res) => {
+  res.json(await execKw(APP, "app_tailor_setup", [req.appToken]));
+}));
+r.get("/api/sales/tailor/counts", run(async (req, res) => {
+  res.json(await execKw(APP, "app_tailor_counts", [req.appToken]));
+}));
+// باركود التذكرة (TL…) أو رقمها (SO 0124) أو جوال العميل
+r.get("/api/sales/tailor/find", run(async (req, res) => {
+  res.json(await execKw(APP, "app_tailor_find", [req.appToken, String(req.query.key || "").slice(0, 60)]));
+}));
+// آخر مقاسات تفصيلٍ للعميل: تُملأ لوحدها ويراجعها البائع
+r.get("/api/sales/tailor/measures/:partner(\\d+)", run(async (req, res) => {
+  res.json(await execKw(APP, "app_tailor_measures", [req.appToken, num(req.params.partner)]));
+}));
+// فاتورة العباية التي تُعدَّل (رقم الإيصال أو باركوده)
+r.get("/api/sales/tailor/invoice", run(async (req, res) => {
+  res.json(await execKw(APP, "app_tailor_invoice", [req.appToken, String(req.query.key || "").slice(0, 60)]));
+}));
+r.get("/api/sales/tailor", run(async (req, res) => {
+  res.json(await execKw(APP, "app_tailor_list", [req.appToken, String(req.query.box || ""), String(req.query.q || "").slice(0, 60)]));
+}));
+r.get("/api/sales/tailor/:id(\\d+)", run(async (req, res) => {
+  res.json(await execKw(APP, "app_tailor_get", [req.appToken, num(req.params.id)]));
+}));
+// التذكرة HTML للطباعة: a5 أو 80 (مم)، ونسخة العميل أو المصنع أو الاثنتان
+r.get("/api/sales/tailor/:id(\\d+)/ticket", run(async (req, res) => {
+  const size = req.query.size === "80" ? "80" : "a5";
+  const copies = ["customer", "factory"].includes(req.query.copies) ? req.query.copies : "both";
+  res.json(await execKw(APP, "app_tailor_ticket", [req.appToken, num(req.params.id), size, copies]));
+}));
+r.post("/api/sales/tailor", run(async (req, res) => {
+  res.json(await execKw(APP, "app_tailor_create", [req.appToken, tailorVals(req.body || {})]));
+}));
+r.post(`/api/sales/tailor/:id(\\d+)/:action(${TAILOR_ACTIONS})`, run(async (req, res) => {
+  const reason = String((req.body || {}).reason || "").trim().slice(0, 200);
+  res.json(await execKw(APP, "app_tailor_action", [req.appToken, num(req.params.id), req.params.action, reason || false]));
+}));
+
 // ───────────────────────── لوحة مبيعات الموظف ─────────────────────────
 r.get("/api/sales/dashboard", run(async (req, res) => {
   res.json(await execKw(APP, "app_dashboard", [req.appToken, String(req.query.period || "month"), num(req.query.user) || false]));

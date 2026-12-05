@@ -539,6 +539,46 @@
     #printBox{display:block!important}
     #printBox .sharqia-receipt{width:72mm;margin:0 auto;font-size:10.5px}
   }
+  /* ── التفصيل والتعديل: الكروكي كالورقة، وبطاقة كل مقاسٍ في مكانه ── */
+  .tsk{position:relative;width:100%;max-width:340px;aspect-ratio:400/640;margin:0 auto;direction:ltr}
+  .tsk svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+  .tsk .ol,.tsk .sc{fill:var(--surface);stroke:var(--text);stroke-width:2.2;stroke-linejoin:round;stroke-opacity:.8}
+  .tsk .fl{fill:none;stroke:var(--text);stroke-width:1.3;stroke-dasharray:5 6;opacity:.3}
+  .tsk .ct{fill:none;stroke:var(--text);stroke-width:1.5;stroke-opacity:.8}
+  .tsk .gd{fill:none;stroke:var(--sub);stroke-width:1.4;stroke-dasharray:3 4;stroke-linecap:round;stroke-linejoin:round}
+  .tsk .gd.on{stroke:var(--gold);stroke-dasharray:none;stroke-width:2}
+  .tsk .gd.sel{stroke:var(--gold-d);stroke-width:3.4}
+  .ttag{position:absolute;transform:translate(-50%,-50%);direction:rtl;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;
+    padding:3px 6px 3px 3px;border-radius:9px;background:var(--surface);border:1.5px dashed var(--sub);font:700 11.5px/1.2 var(--font);color:var(--text)}
+  button.ttag{cursor:pointer}
+  .ttag b{min-width:26px;padding:2px 5px;border-radius:6px;text-align:center;direction:ltr;unicode-bidi:isolate;font-weight:800;color:var(--sub)}
+  .ttag.on{border-style:solid;border-color:var(--gold)}
+  .ttag.on b{background:var(--gold-soft);color:var(--gold-t)}
+  .ttag.sel{background:var(--navy);color:#F3EAD3;border:1.5px solid var(--navy);box-shadow:0 0 0 4px rgba(201,162,39,.4);z-index:2}
+  .ttag.sel b{background:var(--gold);color:#fff}
+  .ttag.ring{border-style:solid;border-color:var(--line)}
+  .ttag.ring b{min-width:24px;height:24px;padding:0 4px;border-radius:12px;border:1.5px solid var(--text);display:inline-flex;align-items:center;justify-content:center;background:transparent}
+  .ttag.ring.on{border-color:var(--gold)}
+  .ttag.ring.on b{border-color:var(--gold);background:var(--gold-soft);color:var(--gold-t)}
+  .ttag.ring.sel b{background:var(--gold);color:#fff;border-color:var(--gold)}
+  .tlegend{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 14px;margin-top:10px;color:var(--sub);font-size:12px}
+  .tlegend b{color:var(--text)}
+  .tl-kp{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;direction:ltr}
+  .tl-kp button{height:52px;border-radius:13px;border:1px solid var(--line);background:var(--surface);font:800 21px var(--font);color:var(--text);cursor:pointer}
+  .tl-kp button:active{transform:scale(.97)}
+  .tl-kp.fr button{height:46px;background:var(--gold-soft);color:var(--gold-t);border-color:transparent}
+  .tl-kp.fr button.on{background:var(--navy);color:#F3D97A}
+  .tl-val{font:800 44px/1.1 var(--font);text-align:center;padding:12px;border-radius:16px;background:var(--surface);border:1px solid var(--gold);min-height:72px;direction:ltr;margin:10px 0}
+  .tl-val.empty{color:var(--sub);font-size:18px;font-weight:700;direction:rtl;display:flex;align-items:center;justify-content:center}
+  .tl-photos{display:flex;flex-wrap:wrap;gap:8px}
+  .tl-photo{position:relative;width:76px;height:76px;border-radius:12px;overflow:hidden;border:1px solid var(--line);background:var(--surface2)}
+  .tl-photo img{width:100%;height:100%;object-fit:cover;display:block}
+  .tl-photo button{position:absolute;top:3px;inset-inline-end:3px;width:24px;height:24px;border-radius:8px;border:none;background:rgba(10,9,13,.65);color:#fff;display:flex;align-items:center;justify-content:center;padding:0;cursor:pointer}
+  .tl-photo button svg.i{width:14px;height:14px}
+  label.tl-photo.add{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border:1.5px dashed var(--gold);color:var(--gold-t);font-size:11px;font-weight:800;cursor:pointer;background:var(--surface)}
+  .tl-ship{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+  #tlSeg button{white-space:nowrap;padding-inline:4px}
+  #tlSeg [data-c]{display:inline-block;min-width:18px;padding:0 5px;border-radius:9px;background:var(--gold-soft);color:var(--gold-t);font-size:11.5px;margin-inline-start:3px}
 </style>
 </head>
 <body>
@@ -649,7 +689,10 @@
     bell: '<svg class="i" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0112 0v5l2 2H4zM10 21h4"/></svg>',
     print: '<svg class="i" viewBox="0 0 24 24"><path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/></svg>',
     sun: '<svg class="i" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
-    moon: '<svg class="i" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z"/></svg>'
+    moon: '<svg class="i" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 019.5 4a8 8 0 1010.5 10.5z"/></svg>',
+    sc: '<svg class="i" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12"/></svg>',
+    ru: '<svg class="i" viewBox="0 0 24 24"><path d="M3 17L17 3l4 4L7 21z"/><path d="M7 13l2 2M10 10l2 2M13 7l2 2"/></svg>',
+    cam: '<svg class="i" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>'
   };
   // ════════════ الوضع الليلي والفاتح ════════════
   // زر الشمس/القمر بجانب حروف الاسم: يقلب التطبيق ويُحفظ على هذا الجوال (salesTheme)؛ وبلا اختيارٍ يتبع وضع الجوال
@@ -705,7 +748,7 @@
   var view = {name: "dash"};
   // الأدوار: مدير الفروع فوق المشرف — صلاحياته في كل فروعه (me.branches)، ويبدّل الفرع الذي يعمل فيه بلا موافقة.
   // ومدير المبيعات فوق مديري الفروع بصلاحياتهم كلها في كل الفروع، ويضبط من «الموظفون» صلاحياتهم وفروعهم
-  var ROLE = {seller: "بائع", supervisor: "مشرف", manager: "مدير فروع", sales_manager: "مدير مبيعات"};
+  var ROLE = {seller: "بائع", supervisor: "مشرف", manager: "مدير فروع", sales_manager: "مدير مبيعات", factory: "المصنع (الخياط)"};
   function isManager(){ return !!(me && (me.role === "manager" || me.role === "sales_manager")); }
   function isSalesManager(){ return !!(me && me.role === "sales_manager"); }
   function isBoss(){ return !!(me && (me.role === "supervisor" || isManager())); }
@@ -868,9 +911,12 @@
     mode = can("internal") ? "int" : "ext";
     refreshInstallChip(); refreshIncoming();
     var go = new URLSearchParams(location.search).get("go");
+    // حساب المصنع: طلبات الخياطة وحدها (الرئيسية لوحتها، وزرّ «باركود» يمسح التذكرة)
+    $$(".tabbar button").forEach(function(b){ var n = b.getAttribute("data-nav"); b.hidden = isFactory() && n !== "dash" && n !== "scan"; });
+    if (isFactory() && go !== "tailor") go = "";
     if (go === "new") screenNew(); else if (go === "scan"){ screenDash(); openScanner(); }
     else if (go === "count" && can("count")) screenCounts();
-    else if (go === "approvals" || go === "requests" || go === "incoming" || go === "return" || go === "order") goTo(go, new URLSearchParams(location.search).get("key"));       // من إشعار الجوال
+    else if (go === "approvals" || go === "requests" || go === "incoming" || go === "return" || go === "order" || go === "tailor") goTo(go, new URLSearchParams(location.search).get("key"));       // من إشعار الجوال
     else screenDash();
     syncPush(); startApprovalsWatch();
   }
@@ -1979,6 +2025,8 @@
     // الكود نفسه لا يُضاف ثانيةً ما دام أمام الكاميرا: قطعةٌ ثانية = أبعِد الكاميرا ثم أعِدها
     function lookup(code, manual){
       code = String(code || "").trim(); if (!code) return;
+      // باركود تذكرة الخياطة (TL…): يفتح طلبها
+      if (inquiry && /^TL\d+$/i.test(code) && canTailor()){ beep(true); vibrate(60); done(); tlFind(code); return; }
       if (inquiry){ beep(true); vibrate(60); done(); screenInquiry(code); return; }
       var now = Date.now(), last = seen[code] || 0; seen[code] = now;
       if (busy || (!manual && now - last < 1500)) return;
@@ -2823,6 +2871,7 @@
     else if (go === "return" && can("returns")){ screenReturn(); if (key){ $("#retKey").value = key; lookupReturn(key); } }
     else if (go === "requests") screenStockRequests();
     else if (go === "incoming" && can("internal")){ boxFilter = "incoming"; screenInternal(); }
+    else if (go === "tailor" && canTailor()){ if (key) screenTailorOrder(+key); else screenTailor(); }
     else screenDash();
   }
   if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", function(e){
@@ -2909,6 +2958,7 @@
     };
   }
   function screenHome(){
+    if (isFactory()) return screenTailor();
     // مدير الفروع: «كل الفروع» أو مدينة («فروع مكة»)
     if (isManager() && (mgrScope === "all" || mgrScope.indexOf("city:") === 0)) return screenOverview();
     view = {name: "dash", user: null}; setNav("dash"); updateCartUI();
@@ -2927,6 +2977,11 @@
     $$("[data-k]", main).forEach(function(b){ b.onclick = function(){ homeGo(b.getAttribute("data-k")); }; });
     if (can("view_all")) wirePeriodSeg(function(){ if ($("#dashBody")) $("#dashBody").innerHTML = '<div class="spin"></div>'; loadDash(null); });
     if (me.pos) loadVisits(live);
+    if (can("tailor")) api("/tailor/counts").then(function(c){
+      var el = $("#tlHomeN"); if (!live() || !el) return;
+      var parts = []; if (c.ready) parts.push(c.ready + " جاهزة"); if (c.late) parts.push(c.late + " متأخرة");
+      el.textContent = parts.join(" · "); el.hidden = !parts.length;
+    }).catch(function(){});
 
     if (can("internal")){
       api("/pos-orders/counts").then(function(c){
@@ -2974,8 +3029,13 @@
     if (can("internal")) b.push('<button class="btn gold" data-new="int">' + ICON.plus + ' طلب معرض جديد</button>');
     if (can("create_link")) b.push('<button class="btn ' + (b.length ? "soft" : "gold") + '" data-new="ext">' + ICON.wa + ' فاتورة بلينك دفع</button>');
     var quick = b.length ? '<div class="quick' + (b.length === 1 ? " one" : "") + '">' + b.join("") + '</div>' : "";
-    return can("internal") ? claimHtml(quick + retBtnHtml()) : (quick ? '<div class="card">' + quick + '</div>' : "");
+    return can("internal") ? claimHtml(quick + retBtnHtml() + tlBtnHtml()) : (quick ? '<div class="card">' + quick + '</div>' : "");
   }
+  // «تفصيل وتعديل»: ورقتا الطلبية الخاصة والتقصير، وما ينتظر الفرع منها (جاهزة للتسليم أو فات معادها)
+  function tlBtnHtml(){
+    return can("tailor") ? '<button class="btn soft" data-tlgo style="margin-top:8px">' + ICON.sc + ' تفصيل وتعديل <span class="pill p-warn num" id="tlHomeN" hidden></span></button>' : '';
+  }
+  document.addEventListener("click", function(e){ if (e.target.closest("[data-tlgo]")){ closeSheets(); screenTailor(); } });
   function homeSkeleton(title){
     var row = '<div class="li"><div class="avatar skel"></div><div class="grow"><div class="skel" style="height:13px;width:50%"></div>'
       + '<div class="skel" style="height:11px;width:35%;margin-top:7px"></div></div></div>';
@@ -4230,11 +4290,564 @@
   $("#installChip").onclick = doInstall;
   if ("serviceWorker" in navigator) window.addEventListener("load", function(){ navigator.serviceWorker.register("/sw.js").catch(function(){}); });
 
+  // ════════════ التفصيل والتعديل ════════════
+  // ورقتا «طلبية خاصة / حجز» و«تقصير وتعديل» كما هما: المقاسات على الكروكي في أماكنها (العباية بالإنش والطرحة
+  // بالسنتي)، والعربون للكاشير، ثم المصنع (حسابٌ دوره «المصنع» يرى الطلبات بلا أسعار ويعلّمها «جاهزة»)، ثم الفرع
+  // يستلمها ويبلغ العميل ويسلّم، والباقي للكاشير. أودو يفرض كل شيء (sharqia_sales_app_tailor).
+  var TLK = ["length", "width", "armpit", "sleeve", "cuff", "hem", "scarf_length", "scarf_width"];
+  var TLD = {
+    length: {n: "الطول", u: "إنش", hint: "من أعلى الكتف لآخر العباية", min: 40, max: 70, tag: [236, 470], g: ["v", 236, 136, 606]},
+    width: {n: "العرض", u: "إنش", hint: "عرض الصدر تحت الإبط", min: 14, max: 36, tag: [160, 366], g: ["h", 340, 127, 192]},
+    armpit: {n: "الإبط", u: "إنش", hint: "من الكتف لحد نزلة الإبط", min: 6, max: 20, tag: [64, 174], g: ["v", 112, 134, 236]},
+    sleeve: {n: "طول الكم", u: "إنش", hint: "من الرقبة لآخر الكم", min: 18, max: 40, tag: [110, 103], g: ["h", 121, 24, 194]},
+    cuff: {n: "فتحة الكم", u: "إنش", hint: "ارتفاع فتحة الكم من آخرها", min: 5, max: 22, tag: [322, 168], g: ["v", 388, 130, 205]},
+    hem: {n: "فتحة الكلوش", u: "إنش", hint: "عرض العباية من تحت", min: 20, max: 70, tag: [168, 572], g: ["h", 596, 96, 304]},
+    scarf_length: {n: "طول الطرحة", u: "سم", hint: "طول الطرحة كله بالسنتي", min: 100, max: 260, tag: [251, 52], g: ["h", 52, 140, 362]},
+    scarf_width: {n: "عرض الطرحة", u: "سم", hint: "عرض الطرحة بالسنتي", min: 40, max: 130, tag: [60, 52], g: ["v", 118, 22, 82]}
+  };
+  var TL_OUTLINE = "M24,130 L175,130 Q200,170 225,130 L376,130 L376,205 C330,210 285,240 268,290 L308,612 L92,612 L132,290 C115,240 70,210 24,205 Z";
+  var TLS = {deposit: ["بانتظار العربون", "p-warn"], sent: ["في الطريق للمصنع", "p-info"], factory: ["في المصنع", "p-info"],
+    ready: ["راجعة للفرع", "p-info"], branch: ["جاهزة للتسليم", "p-good"], done: ["اتسلّمت", "p-sub"], cancel: ["ملغية", "p-sub"]};
+  var tl = null, tlSetup = null, tlBox = "";
+  function isFactory(){ return !!(me && me.role === "factory"); }
+  function canTailor(){ return isFactory() || can("tailor"); }
+  // 56.5 ← «56½»: كسور الإنش كما تُكتب على الورقة
+  function tlFmt(v){
+    v = Number(v) || 0; if (!v) return "";
+    var i = Math.floor(v + 1e-9), f = Math.round((v - i) * 100), g = {25: "¼", 50: "½", 75: "¾"}[f];
+    return g ? (i ? String(i) : "") + g : String(Math.round(v * 100) / 100);
+  }
+  function tlGuide(g){
+    var h = 5;
+    if (g[0] === "h"){ var y = g[1], a = g[2], b = g[3];
+      return "M" + a + "," + y + "H" + b + "M" + (a + h + 1) + "," + (y - h) + "L" + a + "," + y + "L" + (a + h + 1) + "," + (y + h)
+        + "M" + (b - h - 1) + "," + (y - h) + "L" + b + "," + y + "L" + (b - h - 1) + "," + (y + h); }
+    var x = g[1], c = g[2], d = g[3];
+    return "M" + x + "," + c + "V" + d + "M" + (x - h) + "," + (c + h + 1) + "L" + x + "," + c + "L" + (x + h) + "," + (c + h + 1)
+      + "M" + (x - h) + "," + (d - h - 1) + "L" + x + "," + d + "L" + (x + h) + "," + (d - h - 1);
+  }
+  // o: {kind, m: {مقاس: رقم}, on: {مقاس: true} (المطلوب)، scarf, sel, live, sm}
+  function tlSketchHtml(o){
+    var keys = TLK.filter(function(k){ return o.kind === "alter" || o.scarf || k.indexOf("scarf") !== 0; });
+    var ring = o.kind === "alter", gd = "", tags = "";
+    keys.forEach(function(k){
+      var d = TLD[k], on = !!o.on[k], sel = o.sel === k, v = tlFmt(o.m[k]);
+      gd += '<path class="gd' + (on ? " on" : "") + (sel ? " sel" : "") + '" d="' + tlGuide(d.g) + '"/>';
+      var tag = o.live ? "button" : "div";
+      tags += "<" + tag + (o.live ? ' type="button" data-tlk="' + k + '" aria-label="' + d.n + (v ? " " + v + " " + d.u : "") + '"' : "")
+        + ' class="ttag' + (ring ? " ring" : "") + (on ? " on" : "") + (sel ? " sel" : "") + '" style="left:' + (d.tag[0] / 4) + "%;top:" + (d.tag[1] / 6.4) + '%">'
+        + "<span>" + d.n + "</span><b>" + (v || (ring ? "" : "—")) + "</b></" + tag + ">";
+    });
+    return '<div class="tsk' + (o.sm ? " sm" : "") + '"><svg viewBox="0 0 400 640" aria-hidden="true">'
+      + (o.kind === "alter" || o.scarf ? '<rect class="sc" x="130" y="22" width="242" height="60" rx="4"/>' : "")
+      + '<path class="fl" d="M132,290 L60,612 L92,612 M268,290 L340,612 L308,612"/><path class="ol" d="' + TL_OUTLINE + '"/>'
+      + '<path class="ct" d="M196,151 V612 M204,151 V612"/>' + gd + "</svg>" + tags + "</div>";
+  }
+  function tlDuePill(t){
+    if (t.state === "done" || t.state === "cancel") return "";
+    if (t.late) return '<span class="pill p-bad">متأخرة · ' + esc(t.due_label) + '</span>';
+    return '<span class="pill ' + (t.today ? "p-warn" : "p-sub") + '">' + esc(t.due_label) + (t.time_label ? " " + esc(t.time_label) : "") + '</span>';
+  }
+  function tlRowHtml(t){
+    return '<div class="li" data-tl="' + t.id + '"><div class="avatar">' + (t.kind === "tailor" ? ICON.sc : ICON.ru) + '</div>'
+      + '<div class="grow"><div class="row" style="gap:8px"><b class="num" dir="ltr">' + esc(t.name) + '</b><span class="ellip" style="font-weight:700">' + esc(t.customer) + '</span></div>'
+      + '<div class="muted ellip">' + (isFactory() ? esc(t.branch) + " · " : "") + esc(t.summary) + '</div></div>'
+      + '<div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end">' + tlDuePill(t) + pill(TLS, t.state) + '</div></div>';
+  }
+  function wireTlRows(root){ $$("[data-tl]", root).forEach(function(el){ el.onclick = function(){ screenTailorOrder(+el.getAttribute("data-tl")); }; }); }
+  function tlSetupLoad(){
+    return tlSetup ? Promise.resolve(tlSetup) : api("/tailor/setup").then(function(s){ tlSetup = s; return s; });
+  }
+
+  // ── لوحة الخياطة: الفرع (العربون، المصنع، جاهزة، اتسلّمت) والمصنع (جديدة، في المصنع، خرجت) ──
+  function screenTailor(box){
+    window.scrollTo(0, 0);
+    view = {name: "tailor"}; setNav(isFactory() ? "dash" : "invoices"); updateCartUI();
+    var boxes = isFactory() ? [["new", "جديدة"], ["work", "عندي"], ["out", "خرجت"]]
+      : [["deposit", "العربون"], ["factory", "المصنع"], ["ready", "جاهزة"], ["done", "اتسلّمت"]];
+    var ok = function(b){ return boxes.some(function(x){ return x[0] === b; }); };
+    tlBox = ok(box) ? box : ok(tlBox) ? tlBox : boxes[isFactory() ? 0 : 1][0];
+    main.innerHTML = '<div class="h1">' + (isFactory() ? "" : '<button class="icon-btn" id="bk" aria-label="رجوع">' + ICON.back + '</button>')
+      + '<span class="grow">' + (isFactory() ? "طلبات المصنع" : "التفصيل والتعديل") + '</span><button class="icon-btn" id="rf" aria-label="تحديث">' + ICON.refresh + '</button></div>'
+      + (isFactory() ? '<div class="muted" style="margin:-8px 2px 12px">طلبات الفروع بعد دفع عربونها. استلمها، ولما تخلص علّمها «جاهزة» فترجع للفرع.</div>'
+        : '<div class="quick" style="margin:0 0 12px"><button class="btn gold" data-tlnew="tailor">' + ICON.sc + ' تفصيل جديد</button>'
+          + '<button class="btn soft" data-tlnew="alter">' + ICON.ru + ' تقصير وتعديل</button></div>')
+      + '<div class="search"><div class="field">' + ICON.search + '<input id="tlQ" placeholder="رقم التذكرة أو جوال العميل" autocomplete="off"></div>'
+      + '<button class="scan-btn" id="tlScan" aria-label="مسح باركود التذكرة">' + ICON.scan + '</button></div>'
+      + '<div class="seg" id="tlSeg">' + boxes.map(function(b){
+          return '<button data-b="' + b[0] + '" class="' + (b[0] === tlBox ? "on" : "") + '">' + b[1] + '<span class="num" data-c="' + b[0] + '" hidden></span></button>'; }).join("") + '</div>'
+      + '<div id="tlLate"></div><div id="tlList"><div class="spin"></div></div>';
+    if ($("#bk")) $("#bk").onclick = screenHome;
+    $("#rf").onclick = function(){ screenTailor(tlBox); };
+    $$("[data-tlnew]", main).forEach(function(b){ b.onclick = function(){ screenTailorNew(b.getAttribute("data-tlnew")); }; });
+    $$("#tlSeg button").forEach(function(b){ b.onclick = function(){ screenTailor(b.getAttribute("data-b")); }; });
+    var q = $("#tlQ"), t;
+    q.oninput = function(){ clearTimeout(t); t = setTimeout(function(){ tlLoad(q.value.trim()); }, 350); };
+    q.onkeydown = function(e){ if (e.key === "Enter"){ clearTimeout(t); tlFind(q.value.trim()); } };
+    $("#tlScan").onclick = function(){ openCodeScanner("امسح باركود التذكرة", "الباركود تحت التذكرة (TL…)", tlFind); };
+    tlLoad("");
+    api("/tailor/counts").then(function(c){
+      if (view.name !== "tailor") return;
+      Object.keys(c).forEach(function(k){ var el = $('[data-c="' + k + '"]'); if (el){ el.textContent = c[k] || ""; el.hidden = !c[k]; } });
+      if (c.late && $("#tlLate")) $("#tlLate").innerHTML = '<div class="note" style="margin:10px 0 0">' + c.late + (c.late === 1 ? " طلب فات معاده" : " طلبات فات معادها") + ' ولسه ما رجعش للفرع.</div>';
+    }).catch(function(){});
+  }
+  function tlLoad(q){
+    var box = $("#tlList"); if (!box) return;
+    api("/tailor?box=" + tlBox + (q ? "&q=" + encodeURIComponent(q) : "")).then(function(rows){
+      if (!$("#tlList")) return;
+      box.innerHTML = rows.length ? '<div class="list" style="margin-top:12px">' + rows.map(tlRowHtml).join("") + '</div>'
+        : '<div class="mini-empty" style="margin-top:12px">' + (q ? "لا طلب بهذا الرقم أو الجوال." : "لا طلبات هنا.") + '</div>';
+      wireTlRows(box);
+    }).catch(function(e){ box.innerHTML = '<div class="empty"><b>تعذّر التحميل</b>' + esc(e.message) + '</div>'; });
+  }
+  function tlFind(key){
+    key = String(key || "").trim(); if (!key) return;
+    api("/tailor/find?key=" + encodeURIComponent(key)).then(function(t){ renderTailorOrder(t); }).catch(function(e){ toast(e.message); });
+  }
+
+  // ── طلب الخياطة: حالته وكروكيه وصوره، وأزرار مرحلته ──
+  function screenTailorOrder(id){
+    view = {name: "tailor-order", id: id}; setNav(isFactory() ? "dash" : "invoices");
+    main.innerHTML = '<div class="spin"></div>';
+    api("/tailor/" + id).then(renderTailorOrder).catch(function(e){
+      main.innerHTML = '<div class="empty"><b>تعذّر فتح الطلب</b>' + esc(e.message) + '<div style="margin-top:14px"><button class="btn soft" id="bk" style="max-width:220px">رجوع</button></div></div>';
+      $("#bk").onclick = function(){ screenTailor(); };
+    });
+  }
+  function renderTailorOrder(t){
+    if (!(view.name === "tailor-order" && view.id === t.id)) window.scrollTo(0, 0);   // من شاشةٍ أخرى: من أول الطلب
+    view = {name: "tailor-order", id: t.id}; setNav(isFactory() ? "dash" : "invoices");
+    var c = t.can || {}, fac = isFactory();
+    var steps = ["العربون", "المصنع", "جاهزة", "في الفرع", "اتسلّمت"];
+    var at = {deposit: 0, sent: 1, factory: 1, ready: 2, branch: 3, done: 4}[t.state];
+    var on = {}; (t.requested || []).forEach(function(k){ on[k] = true; });
+    var ship = t.ship || {};
+    var kv = function(k, v){ return v ? '<div class="kv"><span>' + k + '</span><b>' + v + '</b></div>' : ""; };
+    main.innerHTML = '<div class="h1"><button class="icon-btn" id="bk" aria-label="رجوع">' + ICON.back + '</button><span class="grow num" dir="ltr" style="text-align:right">' + esc(t.name) + '</span>'
+      + '<button class="icon-btn" id="rf" aria-label="تحديث">' + ICON.refresh + '</button></div>'
+      + '<div class="hero"><div class="row between" style="position:relative;z-index:1"><div class="grow"><div class="meta">' + esc(t.kind_label) + ' · ' + esc(t.branch) + '</div>'
+      + '<div style="font-size:21px;font-weight:800;margin-top:4px">' + esc(t.customer) + '</div><div class="meta num" dir="ltr" style="text-align:right">' + esc(t.phone) + '</div></div>'
+      + '<div style="display:flex;flex-direction:column;gap:6px;align-items:flex-end">' + pill(TLS, t.state) + tlDuePill(t) + '</div></div>'
+      + (at != null ? '<div class="steps">' + steps.map(function(s, i){
+          return (i ? '<span class="ln' + (i <= at ? " done" : "") + '"></span>' : "") + '<span class="s' + (i <= at ? " done" : "") + '"><span class="dot">' + (i < at || t.state === "done" ? ICON.check : i + 1) + '</span>' + s + '</span>'; }).join("") + '</div>' : "")
+      + '</div>'
+      + (t.state === "cancel" ? '<div class="note">أُلغي الطلب' + (t.cancel_reason ? ": " + esc(t.cancel_reason) : "") + '</div>' : "")
+      + '<div id="tlActs"></div>'
+      + '<div class="card"><div class="h2">' + (t.kind === "tailor" ? "الموديل" : "العباية والمطلوب") + '</div>'
+      + (t.model ? '<div class="row" style="margin-bottom:6px">' + thumbHtml(t.model.id) + '<div class="grow"><b>' + esc(t.model.name) + '</b><div class="muted num">' + esc(t.model.code) + (t.model.barcode ? " · باركود " + esc(t.model.barcode) : "") + '</div></div></div>' : "")
+      + kv("كود اللون", esc(t.color_code)) + (t.kind === "tailor" ? kv("الطرحة", t.with_scarf ? "مع طرحة" : "بدون طرحة") : "")
+      + kv("العباية", esc(t.abaya)) + kv("فاتورتها", t.origin ? '<span class="num">' + esc(t.origin) + '</span>' : "")
+      + (t.services && t.services.length ? kv("المطلوب", t.services.map(function(s){ return esc(s.name) + (fac || !s.price ? "" : ' <span class="muted num">(' + money(s.price) + ')</span>'); }).join("، ")) : "")
+      + kv("ملاحظة للمصنع", esc(t.note)) + '</div>'
+      + '<div class="card"><div class="h2">المقاسات</div>' + tlSketchHtml({kind: t.kind, m: t.measures || {}, on: on, scarf: t.kind === "alter" || t.with_scarf})
+      + '<div class="tlegend"><span>العباية <b>بالإنش</b></span><span>الطرحة <b>بالسنتي</b></span></div></div>'
+      + (t.photos && t.photos.length ? '<div class="card"><div class="h2">الصور</div><div class="tl-photos">' + t.photos.map(function(src, i){
+          return '<button class="tl-photo" data-ph="' + i + '" style="padding:0"><img src="' + src + '" alt="صورة ' + (i + 1) + '"></button>'; }).join("") + '</div></div>' : "")
+      + '<div class="card"><div class="h2">التسليم</div>' + kv("الموعد", esc(t.due_full) + (t.time_label ? " · " + esc(t.time_label) : ""))
+      + kv("المكان", t.delivery === "ship" ? "شحن" : "من الفرع — " + esc(t.branch))
+      + (t.delivery === "ship" ? kv("الدولة", esc(ship.country)) + kv("المدينة", esc(ship.city)) + kv("الرمز البريدي", esc(ship.zip)) + kv("العنوان", esc(ship.address)) : "")
+      + kv("البائع", esc(t.seller)) + '</div>'
+      + (fac ? "" : '<div class="card"><div class="h2">المبلغ</div>' + kv("التكلفة", '<span class="num">' + money(t.cost) + '</span>')
+        + (t.ship_fee ? kv("أجور البريد", '<span class="num">' + money(t.ship_fee) + '</span>') : "")
+        + kv("العربون", '<span class="num">' + money(t.deposit) + '</span>' + (t.deposit_state === "paid" ? ' <span class="pill p-good">مدفوع</span>' : t.deposit_state === "cashier" ? ' <span class="pill p-warn">عند الكاشير</span>' : ""))
+        + '<div class="kv" style="font-size:15px"><span>الباقي</span><b class="num" style="color:var(--gold-t)">' + money(t.balance) + '</b></div>'
+        + (t.orders || []).map(function(o){
+            return '<div class="kv"><span>' + esc(o.what) + ' · <span class="num">' + esc(o.name) + '</span></span><span>' + (o.code ? '<span class="pill p-warn num">كود ' + o.code + '</span> ' : "") + pill(PO, o.state) + '</span></div>'; }).join("")
+        + '</div>')
+      + '<div class="card"><div class="h2">المسار</div>' + (t.timeline || []).map(function(l){
+          return '<div class="log-row"><span class="grow"><b>' + esc(l.label) + '</b></span><span class="muted num">' + esc(fmtDate(l.at)) + '</span></div>'; }).join("") + '</div>';
+    wireThumbs(main);
+    $("#bk").onclick = function(){ screenTailor(); };
+    $("#rf").onclick = function(){ screenTailorOrder(t.id); };
+    $$("[data-ph]", main).forEach(function(b){ b.onclick = function(){
+      var ov = sheet("صورة " + (+b.getAttribute("data-ph") + 1), '<img src="' + t.photos[+b.getAttribute("data-ph")] + '" alt="" style="width:100%;border-radius:14px;display:block">'); }; });
+    tlActions(t);
+  }
+  function tlActions(t){
+    var c = t.can || {}, h = "";
+    var big = function(id, cls, label){ return '<button class="btn ' + cls + '" id="' + id + '" style="margin-bottom:10px">' + label + '</button>'; };
+    if (c.factory_receive) h += big("taRecv", "gold", ICON.check + " استلمت الطلب في المصنع");
+    if (c.factory_ready) h += big("taReady", "gold", ICON.check + " خلصت — رجّعها للفرع");
+    if (c.branch_receive) h += big("taBranch", "gold", ICON.box + " وصلت الفرع (استلمتها من المصنع)");
+    if (c.whatsapp && t.state === "branch") h += big("taWa", "wa", ICON.wa + " بلّغ العميل إنها جاهزة");
+    if (c.deliver) h += big("taDeliver", "dark", ICON.store + (t.balance > 0 ? " تسليم — الباقي " + money(t.balance) + " للكاشير" : " تسليم للعميل"));
+    if (c.deposit_send) h += big("taDep", "dark", ICON.store + " إرسال العربون للكاشير");
+    if (!c.deliver && t.state === "branch" && t.balance_state === "cashier") h += '<div class="note">الباقي عند الكاشير — بعد ما يدفعه العميل يتعلّم الطلب «اتسلّمت».</div>';
+    if (t.state === "deposit" && t.deposit_state === "cashier") h += '<div class="note">العربون عند الكاشير — بعد ما يندفع يوصل الطلب للمصنع.</div>';
+    h += big("taPrint", "soft", ICON.print + " طباعة التذكرة");
+    if (c.cancel) h += '<button class="linkbtn" id="taCancel" style="color:var(--bad)">إلغاء الطلب</button>';
+    $("#tlActs").innerHTML = h;
+    var act = function(btn, action, msg, body){
+      btn.disabled = true;
+      return api("/tailor/" + t.id + "/" + action, {method: "POST", body: body || {}})
+        .then(function(n){ toast(msg); renderTailorOrder(n); return n; })
+        .catch(function(e){ btn.disabled = false; toast(e.message); });
+    };
+    var on = function(id, fn){ var b = $("#" + id); if (b) b.onclick = function(){ fn(b); }; };
+    on("taRecv", function(b){ act(b, "factory_receive", "استُلم في المصنع"); });
+    on("taReady", function(b){ act(b, "factory_ready", "رجعت للفرع — وصلهم إشعار"); });
+    on("taBranch", function(b){ act(b, "branch_receive", "وصلت الفرع — بلّغ العميل بالواتساب"); });
+    on("taWa", function(){ tlWhatsapp(t); });
+    on("taDeliver", function(b){ act(b, "deliver", t.balance > 0 ? "الباقي عند الكاشير — يدفعه العميل ويستلم" : "اتسلّمت"); });
+    on("taDep", function(b){ act(b, "deposit_send", "العربون عند الكاشير"); });
+    on("taPrint", function(){ openTailorPrint(t); });
+    on("taCancel", function(b){
+      var why = prompt("سبب الإلغاء (اختياري):", ""); if (why === null) return;
+      act(b, "cancel", "أُلغي الطلب", {reason: why});
+    });
+  }
+  function tlWhatsapp(t){
+    var ph = waPhone(t.phone); if (!ph){ toast("لا جوال للعميل"); return; }
+    var msg = "مرحبًا " + t.customer + "،\nطلبك رقم " + t.name + " (" + t.kind_label + ") جاهز للاستلام من " + t.branch + "."
+      + (t.balance > 0 ? "\nالباقي: " + money(t.balance) + "." : "") + "\nبيت العباءة الشرقية";
+    window.open("https://wa.me/" + ph + "?text=" + encodeURIComponent(msg), "_blank");
+  }
+  // التذكرة: A5 كورقة الدفتر أو طابعة الإيصالات 80 مم؛ نسخة العميل بالمبلغ ونسخة المصنع بلا أسعار
+  function openTailorPrint(t){
+    var size = store("tlPrintSize") || "a5";
+    var ov = sheet("طباعة التذكرة " + esc(t.name),
+      '<div class="seg" id="tpSize"><button data-s="a5">ورقة A5</button><button data-s="80">طابعة الإيصالات 80 مم</button></div>'
+      + (isFactory() ? '<button class="btn gold" data-cp="factory">' + ICON.print + ' طباعة نسخة المصنع</button>'
+        : '<button class="btn gold" data-cp="both" style="margin-bottom:8px">' + ICON.print + ' النسختين (العميل والمصنع)</button>'
+          + '<div class="quick" style="margin-top:0"><button class="btn soft" data-cp="customer">نسخة العميل</button><button class="btn soft" data-cp="factory">نسخة المصنع</button></div>'));
+    var paint = function(){ $$("#tpSize button", ov).forEach(function(b){ b.classList.toggle("on", b.getAttribute("data-s") === size); }); };
+    $$("#tpSize button", ov).forEach(function(b){ b.onclick = function(){ size = b.getAttribute("data-s"); store("tlPrintSize", size); paint(); }; });
+    $$("[data-cp]", ov).forEach(function(b){ b.onclick = function(){
+      b.disabled = true;
+      api("/tailor/" + t.id + "/ticket?size=" + size + "&copies=" + b.getAttribute("data-cp")).then(function(r){
+        ov.remove(); printReceipt(r.html);
+      }).catch(function(e){ b.disabled = false; toast(e.message); });
+    }; });
+    paint();
+  }
+
+  // ── طلبٌ جديد: صفحةٌ واحدة بأقسام الورقة ──
+  function tlNew(kind){
+    var d = new Date(); d.setDate(d.getDate() + (kind === "tailor" ? 7 : 1));
+    return {kind: kind, customer: null, product: null, color: "", scarf: kind === "tailor", origin: null, abaya: "", svc: {}, m: {},
+      photos: [], note: "", due: tlIso(d), time: "17:00", delivery: "branch", ship: {country: "", city: "", zip: "", address: ""},
+      ship_fee: "", cost: "", deposit: "", prefill: null, busy: false};
+  }
+  function tlIso(d){ return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+  function tlNum(v){ var n = Number(String(v == null ? "" : v).replace(/[٠-٩]/g, function(c){ return c.charCodeAt(0) - 0x660; }).replace(/,/g, "")); return isFinite(n) ? n : 0; }
+  function tlOn(){
+    var on = {};
+    if (tl.kind === "tailor") TLK.forEach(function(k){ if (tl.m[k]) on[k] = true; });
+    else (tlSetup.services || []).forEach(function(s){ if (tl.svc[s.id] && s.measure) on[s.measure] = true; });
+    return on;
+  }
+  function tlKeys(){
+    if (tl.kind === "tailor") return TLK.filter(function(k){ return tl.scarf || k.indexOf("scarf") !== 0; });
+    var on = tlOn(); return TLK.filter(function(k){ return on[k]; });
+  }
+  function tlCost(){
+    if (tl.kind === "tailor") return tlNum(tl.cost);
+    return (tlSetup.services || []).reduce(function(s, x){ return s + (tl.svc[x.id] ? Number(x.price) || 0 : 0); }, 0);
+  }
+  function screenTailorNew(kind){
+    if (!tl || tl.kind !== kind) tl = tlNew(kind);
+    main.innerHTML = '<div class="spin"></div>';
+    tlSetupLoad().then(renderTailorNew).catch(function(e){ main.innerHTML = '<div class="empty"><b>تعذّر التحميل</b>' + esc(e.message) + '</div>'; });
+  }
+  function renderTailorNew(){
+    if (view.name !== "tailor-new") window.scrollTo(0, 0);
+    view = {name: "tailor-new"}; setNav("invoices");
+    var alter = tl.kind === "alter";
+    main.innerHTML = '<div class="h1"><button class="icon-btn" id="bk" aria-label="رجوع">' + ICON.back + '</button><span class="grow">' + (alter ? "تقصير وتعديل" : "تفصيل جديد") + '</span>'
+      + '<span class="pill p-info">' + esc(alter ? "AL" : "SO") + " · " + esc(me.pos ? me.pos.name : "") + '</span></div>'
+      + '<div class="card" id="tlCust"></div>'
+      + (alter ? '<div class="card" id="tlAbaya"></div><div class="card" id="tlSvc"></div>' : '<div class="card" id="tlModel"></div>')
+      + '<div class="card"><div class="h2"><span class="grow">المقاسات</span><span class="muted" style="font-weight:600">اضغط على المقاس</span></div><div id="tlPre"></div><div id="tlSk"></div>'
+      + '<div class="tlegend"><span>العباية <b>بالإنش</b></span><span>الطرحة <b>بالسنتي</b></span>' + (alter ? '<span>الرقم في الدائرة = <b>المقاس النهائي</b></span>' : '') + '</div></div>'
+      + '<div class="card"><div class="h2">صور للمصنع <span class="muted" style="font-weight:600">(اختياري)</span></div><div class="tl-photos" id="tlPh"></div></div>'
+      + '<div class="card"><div class="lbl">ملاحظة للمصنع (اختياري)</div><textarea id="tlNote" rows="2" placeholder="' + (alter ? "مثلًا: التقصير من تحت مع الحفاظ على التطريز" : "مثلًا: نفس قماش الموديل المعروض") + '">' + esc(tl.note) + '</textarea></div>'
+      + '<div class="card" id="tlDlv"></div><div class="card" id="tlMoney"></div>'
+      + '<button class="btn gold" id="tlSave" style="margin-bottom:10px"></button>'
+      + '<button class="linkbtn" id="tlReset">مسح الطلب والبدء من جديد</button>';
+    $("#bk").onclick = function(){ screenTailor(); };
+    $("#tlNote").oninput = function(){ tl.note = this.value; };
+    $("#tlReset").onclick = function(){ if (confirm("يُمسح كل ما كتبته في هذا الطلب. متابعة؟")){ tl = tlNew(tl.kind); renderTailorNew(); } };
+    $("#tlSave").onclick = tlSubmit;
+    renderTlCust(); if (alter){ renderTlAbaya(); renderTlSvc(); } else renderTlModel();
+    renderTlSketch(); renderTlPhotos(); renderTlDelivery(); renderTlMoney();
+  }
+  function renderTlCust(){
+    var box = $("#tlCust"); if (!box) return;
+    var c = tl.customer;
+    box.innerHTML = '<div class="lbl">العميل</div>' + (c ? '<div class="row"><div class="avatar">' + esc(initials(c.name)) + '</div><div class="grow"><div style="font-weight:800">' + esc(c.name) + '</div>'
+        + '<div class="muted num" dir="ltr" style="text-align:right">' + esc(c.phone || "بلا جوال") + '</div></div><button class="btn soft sm" id="tlPick">تغيير</button></div>'
+      : '<button class="btn soft" id="tlPick" style="border-style:dashed;padding:18px">' + ICON.user + ' اختر العميل أو أضفه</button>');
+    $("#tlPick", box).onclick = function(){ openCustomerPicker(function(n){
+      tl.customer = {id: n.id, name: n.name, phone: n.phone}; renderTlCust(); tlPrefill(); }); };
+  }
+  // مقاسات العميلة من آخر تفصيل: تُعرض ويختار البائع استعمالها
+  function tlPrefill(){
+    var box = $("#tlPre"); if (!box) return; box.innerHTML = "";
+    if (tl.kind !== "tailor" || !tl.customer) return;
+    api("/tailor/measures/" + tl.customer.id).then(function(p){
+      if (!p || !$("#tlPre") || view.name !== "tailor-new") return;
+      tl.prefill = p;
+      $("#tlPre").innerHTML = '<div class="note" style="background:var(--good-soft);color:var(--good)">مقاساتها محفوظة من ' + esc(p.name) + ' (' + esc(p.date) + ').'
+        + ' <button class="btn soft sm" id="tlUse" style="margin-inline-start:6px">استخدمها</button></div>';
+      $("#tlUse").onclick = function(){
+        TLK.forEach(function(k){ if (p.measures[k]) tl.m[k] = p.measures[k]; });
+        if (p.with_scarf) tl.scarf = true;
+        $("#tlPre").innerHTML = ""; renderTlModel(); renderTlSketch(); toast("اتملت المقاسات — راجعها");
+      };
+    }).catch(function(){});
+  }
+  function renderTlModel(){
+    var box = $("#tlModel"); if (!box) return;
+    var p = tl.product;
+    box.innerHTML = '<div class="h2"><span class="grow">الموديل المعروض</span><button class="icon-btn" id="tlMScan" aria-label="مسح باركود الموديل">' + ICON.scan + '</button>'
+      + '<button class="btn soft sm" id="tlMFind">' + ICON.search + ' بحث</button></div>'
+      + (p ? '<div class="row" style="margin-bottom:10px">' + thumbHtml(p.id) + '<div class="grow"><b>' + esc(p.name) + '</b><div class="muted num">' + esc(p.code || "") + (p.barcode ? " · باركود " + esc(p.barcode) : "") + '</div></div></div>'
+        : '<div class="mini-empty" style="margin-bottom:10px">امسح باركود الموديل المعروض أو ابحث بكوده.</div>')
+      + '<div class="quick" style="margin-top:0"><div><div class="lbl">كود اللون</div><input id="tlColor" dir="ltr" style="text-align:right" placeholder="مثل 302" value="' + esc(tl.color) + '"></div>'
+      + '<div><div class="lbl">الطرحة</div><div class="seg" id="tlScarf" style="margin:0"><button data-v="1" class="' + (tl.scarf ? "on" : "") + '">مع طرحة</button><button data-v="0" class="' + (tl.scarf ? "" : "on") + '">بدون</button></div></div></div>';
+    wireThumbs(box);
+    $("#tlColor", box).oninput = function(){ tl.color = this.value.trim(); };
+    $$("#tlScarf button", box).forEach(function(b){ b.onclick = function(){ tl.scarf = b.getAttribute("data-v") === "1"; renderTlModel(); renderTlSketch(); }; });
+    var pick = function(p){ tl.product = {id: p.id, name: p.name, code: p.code || "", barcode: p.barcode || ""}; renderTlModel(); };
+    $("#tlMScan", box).onclick = function(){
+      openCodeScanner("امسح باركود الموديل", "الموديل المعروض الذي تفصّل العميلة مثله", function(code){
+        api("/products/by-code/" + encodeURIComponent(code) + "?scope=pos").then(function(p){
+          if (!isProduct(p)) throw new Error("لم يُعثر على الموديل"); pick(p); }).catch(function(e){ toast(e.message); });
+      });
+    };
+    $("#tlMFind", box).onclick = function(){
+      var ov = sheet("الموديل", '<div class="search"><div class="field">' + ICON.search + '<input id="tmq" placeholder="الاسم أو الكود"></div></div><div id="tmres"></div>');
+      var tt, load = function(q){
+        api("/products?q=" + encodeURIComponent(q) + "&limit=30&scope=pos").then(function(rows){
+          $("#tmres", ov).innerHTML = rows.length ? '<div class="list">' + rows.map(function(r){
+            return '<div class="li" data-mp="' + r.id + '">' + thumbHtml(r.id) + '<div class="grow"><b class="ellip" style="display:block">' + esc(r.name) + '</b><div class="muted num">' + esc(r.code || "") + '</div></div></div>'; }).join("") + '</div>'
+            : '<div class="mini-empty">لا نتائج.</div>';
+          wireThumbs(ov);
+          $$("[data-mp]", ov).forEach(function(el){ el.onclick = function(){
+            var r = rows.filter(function(x){ return x.id === +el.getAttribute("data-mp"); })[0]; ov.remove(); pick(r); }; });
+        }).catch(function(e){ $("#tmres", ov).innerHTML = '<div class="mini-empty">' + esc(e.message) + '</div>'; });
+      };
+      $("#tmq", ov).oninput = function(){ var v = this.value.trim(); clearTimeout(tt); tt = setTimeout(function(){ if (v) load(v); }, 300); };
+      $("#tmq", ov).focus();
+    };
+  }
+  function renderTlAbaya(){
+    var box = $("#tlAbaya"); if (!box) return;
+    var o = tl.origin;
+    box.innerHTML = '<div class="h2">العباية</div>'
+      + (o ? '<div class="row"><div class="avatar">' + ICON.receipt.replace("big-i", "") + '</div><div class="grow"><b>' + esc(tl.abaya) + '</b><div class="muted num">فاتورة ' + esc(o.name) + '</div></div>'
+          + '<button class="btn soft sm" id="tlInvX">تغيير</button></div>'
+        : '<div class="lbl">من فاتورتها: رقم الإيصال أو امسح باركوده</div><div class="row" style="margin-bottom:10px"><input id="tlInv" dir="ltr" style="text-align:right" placeholder="260-3-000156" autocomplete="off">'
+          + '<button class="icon-btn" id="tlInvScan" aria-label="مسح باركود الإيصال">' + ICON.scan + '</button><button class="btn gold sm" id="tlInvGo">بحث</button></div><div id="tlInvRes"></div>'
+          + '<div class="lbl">أو اكتب وصف العباية (من خارج الفاتورة)</div><input id="tlAbayaTx" placeholder="مثلًا: عباءة كريب سادة سوداء" value="' + esc(tl.abaya) + '">');
+    if (o){ $("#tlInvX", box).onclick = function(){ tl.origin = null; tl.abaya = ""; renderTlAbaya(); }; return; }
+    $("#tlAbayaTx", box).oninput = function(){ tl.abaya = this.value.trim(); };
+    var go = function(key){
+      key = String(key || "").trim(); if (!key) return;
+      $("#tlInvRes", box).innerHTML = '<div class="spin" style="margin:10px auto"></div>';
+      api("/tailor/invoice?key=" + encodeURIComponent(key)).then(function(inv){
+        $("#tlInvRes", box).innerHTML = '<div class="list">' + inv.lines.map(function(l){
+          return '<div class="li" data-il="' + l.id + '">' + thumbHtml(l.product_id) + '<div class="grow"><b class="ellip" style="display:block">' + esc(l.name) + '</b><div class="muted num">' + esc(l.code) + ' · ' + l.qty + ' قطعة</div></div><span class="btn soft sm">هي دي</span></div>'; }).join("")
+          + '</div>';
+        wireThumbs(box);
+        $$("[data-il]", box).forEach(function(el){ el.onclick = function(){
+          var l = inv.lines.filter(function(x){ return x.id === +el.getAttribute("data-il"); })[0];
+          tl.origin = {id: inv.id, name: inv.name}; tl.abaya = l.name;
+          if (!tl.customer && inv.partner){ tl.customer = inv.partner; renderTlCust(); }
+          renderTlAbaya();
+        }; });
+      }).catch(function(e){ $("#tlInvRes", box).innerHTML = '<div class="note">' + esc(e.message) + '</div>'; });
+    };
+    $("#tlInvGo", box).onclick = function(){ go($("#tlInv", box).value); };
+    $("#tlInv", box).onkeydown = function(e){ if (e.key === "Enter") go(this.value); };
+    $("#tlInvScan", box).onclick = function(){ openCodeScanner("امسح باركود الإيصال", "الباركود في آخر إيصال الكاشير", function(code){ $("#tlInv", box).value = code; go(code); }); };
+  }
+  function renderTlSvc(){
+    var box = $("#tlSvc"); if (!box) return;
+    var sv = tlSetup.services || [];
+    box.innerHTML = '<div class="h2">المطلوب</div>' + (sv.length ? '<div class="chips">' + sv.map(function(s){
+        return '<button class="chip' + (tl.svc[s.id] ? " on" : "") + '" data-sv="' + s.id + '">' + esc(s.name) + (s.price ? ' <span class="num" style="opacity:.75">' + money(s.price) + '</span>' : '') + '</button>'; }).join("") + '</div>'
+      : '<div class="note">لا أنواع تعديل — يضيفها المدير في أودو (تطبيق المبيعات ← أسعار التعديل).</div>');
+    $$("[data-sv]", box).forEach(function(b){ b.onclick = function(){
+      var id = +b.getAttribute("data-sv"), s = sv.filter(function(x){ return x.id === id; })[0];
+      if (tl.svc[id]) delete tl.svc[id]; else tl.svc[id] = true;
+      renderTlSvc(); renderTlSketch(); renderTlMoney();
+      if (tl.svc[id] && s.measure && !tl.m[s.measure]) openTlMeasure(s.measure);
+    }; });
+  }
+  function renderTlSketch(sel){
+    var box = $("#tlSk"); if (!box) return;
+    box.innerHTML = tlSketchHtml({kind: tl.kind, m: tl.m, on: tlOn(), scarf: tl.kind === "alter" || tl.scarf, sel: sel || null, live: true});
+    $$("[data-tlk]", box).forEach(function(b){ b.onclick = function(){
+      var k = b.getAttribute("data-tlk");
+      if (tl.kind === "alter" && !tlOn()[k]){
+        // دائرةٌ لم يُطلب تعديلها: يُعلَّم نوعها في «المطلوب» ثم يُكتب رقمها
+        var s = (tlSetup.services || []).filter(function(x){ return x.measure === k; })[0];
+        if (!s){ toast("لا نوع تعديل لهذا المقاس في قائمة الأسعار"); return; }
+        tl.svc[s.id] = true; renderTlSvc(); renderTlMoney();
+      }
+      openTlMeasure(k);
+    }; });
+  }
+  // لوحة أرقام المقاس: الأرقام وكسور الإنش ¼ ½ ¾، و«التالي» للمقاس الذي بعده، وتنبيهٌ لمقاسٍ غريب
+  function openTlMeasure(key){
+    var fresh = true;
+    var ov = sheet("", '<div id="tmBody"></div>');
+    var frac = function(v){ return v == null ? -1 : Math.round((v - Math.floor(v + 1e-9)) * 100) / 100; };
+    function draw(){
+      var keys = tlKeys(), i = keys.indexOf(key), d = TLD[key], v = tl.m[key];
+      var next = i >= 0 && i < keys.length - 1 ? keys[i + 1] : null, prev = i > 0 ? keys[i - 1] : null;
+      $(".hd b", ov).innerHTML = esc(d.n) + ' <span class="pill p-sub">' + d.u + '</span>' + (i >= 0 ? ' <span class="muted num" style="font-size:12px">' + (i + 1) + ' من ' + keys.length + '</span>' : '');
+      var odd = v && (v < d.min || v > d.max);
+      var f = frac(v);
+      $("#tmBody", ov).innerHTML = '<div class="muted">' + (tl.kind === "alter" ? "المقاس النهائي بعد التعديل · " : "") + esc(d.hint) + '</div>'
+        + '<div class="tl-val' + (v ? "" : " empty") + '">' + (v ? tlFmt(v) : "اكتب الرقم") + '</div>'
+        + (odd ? '<div class="note">المقاس ده غريب: المعتاد من ' + d.min + ' لـ' + d.max + ' ' + d.u + '. راجعه.</div>' : '')
+        + '<div class="tl-kp">' + [1, 2, 3, 4, 5, 6, 7, 8, 9].map(function(n){ return '<button data-d="' + n + '">' + n + '</button>'; }).join("")
+        + '<button data-a="clear" style="font-size:14px">مسح</button><button data-d="0">0</button><button data-a="back" aria-label="امسح آخر رقم">⌫</button></div>'
+        + (d.u === "إنش" ? '<div class="tl-kp fr" style="margin-top:8px">' + [[0.25, "¼"], [0.5, "½"], [0.75, "¾"]].map(function(x){
+            return '<button data-f="' + x[0] + '" class="' + (f === x[0] ? "on" : "") + '">' + x[1] + '</button>'; }).join("") + '</div>' : '')
+        + '<div class="row" style="margin-top:12px"><button class="btn soft" data-a="prev"' + (prev ? "" : " disabled") + ' style="flex:.7">السابق</button>'
+        + '<button class="btn gold grow" data-a="' + (next ? "next" : "done") + '">' + (next ? "التالي: " + TLD[next].n : ICON.check + " تم") + '</button></div>';
+    }
+    function set(v){ if (v > 0) tl.m[key] = Math.round(v * 100) / 100; else delete tl.m[key]; }
+    ov.addEventListener("click", function(e){
+      var b = e.target.closest("button"); if (!b || !ov.contains(b) || b.hasAttribute("data-x")) return;
+      var v = tl.m[key], i = v ? Math.floor(v + 1e-9) : 0, f = v ? frac(v) : 0;
+      if (b.hasAttribute("data-d")){
+        var start = fresh || !v, s = start ? "" : String(i); fresh = false;
+        if (s.length >= 3) return;
+        set(Number((s === "0" ? "" : s) + b.getAttribute("data-d")) + (start ? 0 : f));
+      } else if (b.hasAttribute("data-f")){
+        var nf = Number(b.getAttribute("data-f")); fresh = false; set(i + (f === nf ? 0 : nf));
+      } else {
+        var a = b.getAttribute("data-a"), keys = tlKeys(), at = keys.indexOf(key);
+        if (a === "clear"){ delete tl.m[key]; fresh = false; }
+        else if (a === "back"){ fresh = false; if (f > 0) set(i); else set(Number(String(i).slice(0, -1)) || 0); }
+        else if (a === "next" && keys[at + 1]){ key = keys[at + 1]; fresh = true; }
+        else if (a === "prev" && keys[at - 1]){ key = keys[at - 1]; fresh = true; }
+        else if (a === "done"){ ov.remove(); renderTlSketch(); return; }
+      }
+      vibrate(10); draw(); renderTlSketch(key);
+    });
+    var obs = new MutationObserver(function(){ if (!ov.isConnected){ obs.disconnect(); renderTlSketch(); } });
+    obs.observe(document.body, {childList: true});
+    draw(); renderTlSketch(key);
+  }
+  // الصور تُصغَّر في الجوال (1280 بكسل JPEG) قبل الرفع
+  function tlShrink(file){
+    return new Promise(function(ok, fail){
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function(){
+        URL.revokeObjectURL(url);
+        var s = Math.min(1, 1280 / Math.max(img.naturalWidth, img.naturalHeight));
+        var c = document.createElement("canvas"); c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        ok(c.toDataURL("image/jpeg", .78));
+      };
+      img.onerror = function(){ URL.revokeObjectURL(url); fail(new Error("تعذّر فتح الصورة")); };
+      img.src = url;
+    });
+  }
+  function renderTlPhotos(){
+    var box = $("#tlPh"); if (!box) return;
+    box.innerHTML = tl.photos.map(function(src, i){
+        return '<div class="tl-photo"><img src="' + src + '" alt="صورة ' + (i + 1) + '"><button data-rm="' + i + '" aria-label="حذف الصورة">' + ICON.close + '</button></div>'; }).join("")
+      + (tl.photos.length < 6 ? '<label class="tl-photo add">' + ICON.cam + 'صورة<input type="file" accept="image/*" capture="environment" hidden id="tlPhIn"></label>' : '');
+    $$("[data-rm]", box).forEach(function(b){ b.onclick = function(){ tl.photos.splice(+b.getAttribute("data-rm"), 1); renderTlPhotos(); }; });
+    var inp = $("#tlPhIn", box);
+    if (inp) inp.onchange = function(){
+      var f = this.files && this.files[0]; if (!f) return;
+      tlShrink(f).then(function(src){ tl.photos.push(src); renderTlPhotos(); }).catch(function(e){ toast(e.message); });
+    };
+  }
+  function renderTlDelivery(){
+    var box = $("#tlDlv"); if (!box) return;
+    var days = [], d = new Date(), names = ["الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
+    for (var i = 1; i <= 7; i++){ var x = new Date(d.getFullYear(), d.getMonth(), d.getDate() + i); days.push([tlIso(x), i === 1 ? "بكرة" : names[x.getDay()] + " " + x.getDate() + "/" + (x.getMonth() + 1)]); }
+    var ship = tl.delivery === "ship", s = tl.ship;
+    var fld = function(k, label, ph, ltr){ return '<div><div class="lbl">' + label + '</div><input data-sh="' + k + '" value="' + esc(s[k]) + '" placeholder="' + ph + '"' + (ltr ? ' dir="ltr" style="text-align:right"' : '') + '></div>'; };
+    box.innerHTML = '<div class="h2">التسليم</div><div class="chips" style="margin-bottom:10px">' + days.map(function(x){
+        return '<button class="chip' + (tl.due === x[0] ? " on" : "") + '" data-day="' + x[0] + '">' + x[1] + '</button>'; }).join("") + '</div>'
+      + '<div class="quick" style="margin-top:0"><div><div class="lbl">التاريخ</div><input type="date" id="tlDue" value="' + esc(tl.due) + '" min="' + esc(tlSetup.today) + '"></div>'
+      + '<div><div class="lbl">الوقت</div><input type="time" id="tlTime" value="' + esc(tl.time) + '"></div></div>'
+      + '<div class="lbl" style="margin-top:12px">مكان التسليم</div><div class="seg" id="tlWhere" style="margin:0"><button data-w="branch" class="' + (ship ? "" : "on") + '">من الفرع</button><button data-w="ship" class="' + (ship ? "on" : "") + '">شحن</button></div>'
+      + (ship ? '<div class="tl-ship">' + fld("country", "الدولة", "إندونيسيا") + fld("city", "المدينة", "جاكرتا") + fld("zip", "الرمز البريدي", "10220", true) + fld("address", "العنوان", "الشارع والمبنى") + '</div>' : '');
+    $$("[data-day]", box).forEach(function(b){ b.onclick = function(){ tl.due = b.getAttribute("data-day"); renderTlDelivery(); }; });
+    $("#tlDue", box).onchange = function(){ tl.due = this.value; renderTlDelivery(); };
+    $("#tlTime", box).onchange = function(){ tl.time = this.value; };
+    $$("#tlWhere button", box).forEach(function(b){ b.onclick = function(){ tl.delivery = b.getAttribute("data-w"); renderTlDelivery(); renderTlMoney(); }; });
+    $$("[data-sh]", box).forEach(function(inp){ inp.oninput = function(){ tl.ship[inp.getAttribute("data-sh")] = this.value; }; });
+  }
+  function renderTlMoney(){
+    var box = $("#tlMoney"); if (!box) return;
+    var alter = tl.kind === "alter", ship = tl.delivery === "ship";
+    box.innerHTML = '<div class="h2">المبلغ <span class="muted" style="font-weight:600">(شامل الضريبة)</span></div>'
+      + (alter ? '<div class="kv"><span>التكلفة (من قائمة الأسعار)</span><b class="num" id="tmCost"></b></div>'
+        : '<div class="lbl">التكلفة</div><input id="tlCostIn" inputmode="decimal" dir="ltr" style="text-align:right" placeholder="0" value="' + esc(tl.cost) + '">')
+      + (ship ? '<div class="lbl" style="margin-top:10px">أجور البريد</div><input id="tlShipIn" inputmode="decimal" dir="ltr" style="text-align:right" placeholder="0" value="' + esc(tl.ship_fee) + '">' : '')
+      + '<div class="lbl" style="margin-top:10px">العربون</div><input id="tlDepIn" inputmode="decimal" dir="ltr" style="text-align:right" placeholder="0" value="' + esc(tl.deposit) + '">'
+      + '<div class="row" style="gap:6px;margin-top:8px" id="tlDepQuick"></div>'
+      + '<div class="kv" style="font-size:16px;margin-top:8px"><span>الباقي</span><b class="num" id="tmBal" style="color:var(--gold-t)"></b></div>';
+    var sums = function(){
+      var total = tlCost() + (ship ? tlNum(tl.ship_fee) : 0), dep = tlNum(tl.deposit);
+      if ($("#tmCost", box)) $("#tmCost", box).textContent = money(tlCost());
+      $("#tmBal", box).textContent = money(total - dep);
+      $("#tmBal", box).style.color = dep > total ? "var(--bad)" : "var(--gold-t)";
+      $("#tlDepQuick", box).innerHTML = total > 0 ? [["0", "بلا عربون"], [String(Math.round(total / 2)), "النص"], [String(total), "كامل"]].map(function(x){
+        return '<button class="chip" data-dq="' + x[0] + '">' + x[1] + '</button>'; }).join("") : "";
+      $$("[data-dq]", box).forEach(function(b){ b.onclick = function(){ tl.deposit = b.getAttribute("data-dq"); $("#tlDepIn", box).value = tl.deposit; sums(); }; });
+      var save = $("#tlSave"); if (save) save.innerHTML = ICON.check + (dep > 0 ? " حفظ وإرسال العربون للكاشير" : " حفظ وإرسال للمصنع");
+    };
+    if ($("#tlCostIn", box)) $("#tlCostIn", box).oninput = function(){ tl.cost = this.value; sums(); };
+    if ($("#tlShipIn", box)) $("#tlShipIn", box).oninput = function(){ tl.ship_fee = this.value; sums(); };
+    $("#tlDepIn", box).oninput = function(){ tl.deposit = this.value; sums(); };
+    sums();
+  }
+  function tlProblems(){
+    var p = [];
+    if (!tl.customer) p.push("اختر العميل");
+    if (tl.kind === "tailor"){
+      if (!tl.product) p.push("امسح باركود الموديل");
+      var miss = tlKeys().filter(function(k){ return !tl.m[k]; }).map(function(k){ return TLD[k].n; });
+      if (miss.length) p.push("المقاسات الناقصة: " + miss.join("، "));
+      if (!(tlNum(tl.cost) > 0)) p.push("اكتب التكلفة");
+    } else {
+      if (!tl.origin && !tl.abaya) p.push("اختر العباية من فاتورتها أو اكتب وصفها");
+      if (!Object.keys(tl.svc).length) p.push("اختر المطلوب");
+      var miss2 = tlKeys().filter(function(k){ return !tl.m[k]; }).map(function(k){ return TLD[k].n; });
+      if (miss2.length) p.push("اكتب المقاس في دائرة: " + miss2.join("، "));
+    }
+    if (!tl.due) p.push("اختر تاريخ التسليم");
+    if (tl.delivery === "ship" && !(tl.ship.country && tl.ship.city && tl.ship.address)) p.push("الشحن يحتاج الدولة والمدينة والعنوان");
+    var total = tlCost() + (tl.delivery === "ship" ? tlNum(tl.ship_fee) : 0);
+    if (tlNum(tl.deposit) > total) p.push("العربون أكبر من التكلفة");
+    return p;
+  }
+  function tlSubmit(){
+    var p = tlProblems();
+    if (p.length){ toast(p[0]); return; }
+    var b = $("#tlSave"); b.disabled = true; b.textContent = "جارٍ الحفظ…";
+    var m = {}; tlKeys().forEach(function(k){ m[k] = tl.m[k] || 0; });
+    api("/tailor", {method: "POST", body: {kind: tl.kind, partner_id: tl.customer.id, phone: tl.customer.phone || "",
+      product_id: tl.product ? tl.product.id : false, color_code: tl.color, with_scarf: tl.kind === "tailor" && tl.scarf, note: tl.note,
+      origin_id: tl.origin ? tl.origin.id : false, abaya: tl.abaya, service_ids: Object.keys(tl.svc).map(Number), measures: m,
+      due_date: tl.due, due_time: tl.time, delivery: tl.delivery, ship: tl.ship, ship_fee: tlNum(tl.ship_fee), cost: tlNum(tl.cost),
+      deposit: tlNum(tl.deposit), photos: tl.photos}}).then(function(t){
+      tl = null;
+      toast(t.warning ? t.warning : t.state === "deposit" ? "اتحفظ " + t.name + " — العربون عند الكاشير" : "اتحفظ " + t.name + " — وصل المصنع");
+      renderTailorOrder(t);
+      openTailorPrint(t);
+    }).catch(function(e){ b.disabled = false; renderTlMoney(); toast(e.message); });
+  }
+
   // ════════════ التنقّل والبدء ════════════
   $$(".tabbar button").forEach(function(b){
     b.onclick = function(){ var n = b.getAttribute("data-nav"); closeSheets();
       if (n === "dash") screenDash(); else if (n === "invoices"){ if (can("internal")) screenInternal(); else screenInvoices(); }
-      else if (n === "products") screenProducts(); else if (n === "new") screenNew(); else if (n === "scan") openInquiry(); };
+      else if (n === "products") screenProducts(); else if (n === "new") screenNew();
+      else if (n === "scan"){ if (isFactory()) openCodeScanner("امسح باركود التذكرة", "الباركود تحت التذكرة (TL…)", tlFind); else openInquiry(); } };
   });
   $("#meBtn").onclick = openAccount;
 
