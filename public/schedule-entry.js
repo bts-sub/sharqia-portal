@@ -45,7 +45,8 @@
       var t = titleNode(ANCHORS[i]);
       if (!t || !t.parentElement) continue;
       var row = t.parentElement.parentElement;
-      if (row && row.parentElement && row.children.length >= 2) return row;
+      if (row && row.parentElement && row.children.length >= 2
+        && !isHeader(row)) return row;
     }
     return null;
   }
@@ -285,8 +286,31 @@
   // يستعمله لـ«اضغط رجوع مرّةً أخرى للخروج».
   window.addEventListener("popstate", function () { closeSchedule(); });
 
+  // ══ أين تُدرَج البطاقتان ═════════════════════════════════════════════
+  // ⚠️ في «حسابي» وحدَها. ونصُّ المرساة «بطاقتي المهنية» يظهر أيضًا **داخل**
+  //    شاشة البطاقة نفسِها، فكان المدخلُ يُستنسَخ هناك من رأس الشاشة لا من
+  //    صفّ — فيخرج كتلةً فارغةً تحمل عنوانَها فوق البطاقة. والشاشةُ تُعرَف
+  //    من `sq_nav` التي تكتبها الحزمةُ عند كلِّ تنقّل: التبويبُ `profile`
+  //    والمكدَّسُ فارغ. وإن لم تُقرأ لم يُدرَج شيء — ناقصٌ لا مكسور.
+  function onAccount() {
+    var n;
+    try { n = JSON.parse(sessionStorage.getItem("sq_nav") || "null"); }
+    catch (e) { return false; }
+    return !!n && n.t === "profile" && !(n.s || []).length;
+  }
+
+  // ⚠️ ورأسُ الشاشة ليس صفًّا: لاصقٌ أعلى الشاشة فيه زرُّ رجوعٍ وعنوانٌ لا
+  //    غير. واستنساخُه يُخرج كتلةً بلا سطرٍ ثانٍ ولا سهم — وهو ما ظهر.
+  function isHeader(row) {
+    try {
+      var s = getComputedStyle(row);
+      return s.position === "sticky" || s.position === "fixed";
+    } catch (e) { return false; }
+  }
+
   var pending = false;
   function place() {
+    if (!onAccount()) return;
     if (document.getElementById(ID)) return;
     var row = findRow();
     if (!row) return;
