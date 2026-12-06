@@ -297,6 +297,11 @@
   .install img{width:44px;height:44px;border-radius:12px}
   .install .btn{width:auto;padding:9px 14px;font-size:13px}
   .price-in{width:96px;padding:8px 10px;font-size:14px;text-align:center;border-radius:10px}
+  /* سطر السلة: السعر | الإجمالي (السعر × الكمية) | الكمية، وعنوان صغير فوق كلٍّ منها */
+  .ln-calc{margin-top:10px;gap:8px;align-items:flex-end} .ln-col,.ln-tot{text-align:center}
+  .ln-calc small{display:block;font-size:11px;color:var(--sub);margin-bottom:3px;white-space:nowrap}
+  .ln-tot{flex:1;min-width:0} .ln-tot b{display:block;line-height:35px;font-size:14.5px;white-space:nowrap}
+  @media (max-width:340px){ .ln-calc .price-in{width:80px} .ln-calc .stepper.sm{width:104px} .ln-calc .stepper.sm button{width:32px} }
   .ln-item{padding:12px 0;border-bottom:1px solid var(--line)}
   .ln-item:last-child{border-bottom:none}
   .tot-row{display:flex;justify-content:space-between;align-items:center;padding-top:12px;margin-top:4px;border-top:1px dashed var(--line)}
@@ -1279,6 +1284,9 @@
         : '<span style="color:var(--bad)">' + t.problems.map(esc).join(" ") + '</span>';
     }).catch(function(e){ if ($("#tfInfo")) $("#tfInfo").textContent = e.message; });
   }
+  // إجمالي السطر = سعر القطعة × العدد (بلا كسور لو الرقم صحيح)
+  function lineAmt(l){ var t = Math.round((Number(l.price) || 0) * l.qty * 100) / 100;
+    return t.toLocaleString("en-US", {minimumFractionDigits: t % 1 ? 2 : 0, maximumFractionDigits: 2}); }
   function renderCart(){
     var box = $("#cartBox"); if (!box) return;
     var maxD = +((me && me.perms && me.perms.max_discount) || 0);
@@ -1291,10 +1299,11 @@
         return '<div class="ln-item"><div class="row">' + thumbHtml(l.product_id)
           + '<div class="grow"><div style="font-weight:700;font-size:14px">' + esc(l.name) + '</div><div class="muted">' + esc(l.code || "") + '</div></div>'
           + '<button class="x" data-rm="' + i + '" aria-label="حذف" style="color:var(--bad)">' + ICON.trash + '</button></div>'
-          + '<div class="row between" style="margin-top:10px"><div class="row" style="gap:8px"><span class="muted">السعر</span>'
+          + '<div class="row between ln-calc"><div class="ln-col"><small>السعر</small>'
           + '<input class="price-in num" type="number" min="' + (can("edit_price") ? floor : l.incl0) + '" step="0.01" inputmode="decimal" data-price="' + i + '" value="' + l.price + '"'
           + (can("edit_price") ? '' : ' readonly title="لا صلاحية لتعديل السعر"') + '></div>'
-          + '<div class="stepper sm"><button data-dec="' + i + '" aria-label="أنقص">−</button><button class="num qset" data-cq="' + i + '" aria-label="اكتب الكمية">' + l.qty + '</button><button data-inc="' + i + '" aria-label="زِد">+</button></div></div>'
+          + '<div class="ln-tot"><small>الإجمالي</small><b class="num" data-ltot="' + i + '">' + lineAmt(l) + '</b></div>'
+          + '<div class="ln-col"><small>الكمية</small><div class="stepper sm"><button data-dec="' + i + '" aria-label="أنقص">−</button><button class="num qset" data-cq="' + i + '" aria-label="اكتب الكمية">' + l.qty + '</button><button data-inc="' + i + '" aria-label="زِد">+</button></div></div></div>'
           + '<div class="muted" data-pwarn="' + i + '" style="color:var(--bad);margin-top:6px" hidden>أقل سعر مسموح لك ' + money(floor) + ' (خصم ' + maxD + '%)</div></div>';
       }).join("");
       wireThumbs(box);
@@ -1307,6 +1316,7 @@
         l.price = (isFinite(v) && v >= 0) ? v : 0;
         var floor = Math.round(l.incl0 * (1 - maxD / 100) * 100) / 100;
         $('[data-pwarn="' + i + '"]', box).hidden = l.price >= floor - 0.004;
+        $('[data-ltot="' + i + '"]', box).textContent = lineAmt(l);
         renderSum(); }; });
     }
     renderSum();
