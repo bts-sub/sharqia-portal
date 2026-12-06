@@ -638,6 +638,7 @@ function tailorVals(b) {
     kind: s(b.kind, 10), partner_id: num(b.partner_id) || false, phone: s(b.phone, 40),
     product_id: num(b.product_id) || false, color_code: s(b.color_code, 40), with_scarf: !!b.with_scarf,
     note: s(b.note), origin_id: num(b.origin_id) || false, abaya: s(b.abaya, 120),
+    merge_order_id: num(b.merge_order_id) || false,
     service_ids: (Array.isArray(b.service_ids) ? b.service_ids : []).map((x) => num(x)).filter(Boolean).slice(0, 20),
     measures, due_date: s(b.due_date, 10), due_time: s(b.due_time, 5), delivery: b.delivery === "ship" ? "ship" : "branch",
     // فرع الاستلام (من فروع المدينة ومكة) أو شركة الشحن من شركات التطبيق
@@ -661,6 +662,10 @@ r.get("/api/sales/tailor/find", run(async (req, res) => {
 // آخر مقاسات تفصيلٍ للعميل: تُملأ لوحدها ويراجعها البائع
 r.get("/api/sales/tailor/measures/:partner(\\d+)", run(async (req, res) => {
   res.json(await execKw(APP, "app_tailor_measures", [req.appToken, num(req.params.partner)]));
+}));
+// طلبات شراء العميل المفتوحة اليوم: عربون التعديل يُضاف لإحداها فيحاسب بكودها نفسه
+r.get("/api/sales/tailor/open-orders", run(async (req, res) => {
+  res.json(await execKw(APP, "app_tailor_open_orders", [req.appToken, num(req.query.partner)]));
 }));
 // فاتورة العباية التي تُعدَّل (رقم الإيصال أو باركوده)
 r.get("/api/sales/tailor/invoice", run(async (req, res) => {
