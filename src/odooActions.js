@@ -4958,6 +4958,11 @@ const actions = {
         // وظائفه — فتختلط القوائم وتظهر للتقنيّ وظائفُ المصنع.
         const jobs = await odoo.searchRead("hr.job", [], ["name", "department_id"],
           { limit: 300, order: "name" });
+        // ⚠️ الفرعُ «مكانُ العمل» في أودو (hr.work.location) لا نموذجٌ جديد:
+        //    بطاقةُ الموظف تحمله في work_location_id، ومن أنشأ له قائمةً
+        //    ثانيةً صار للفرع الواحد اسمان يفترقان عند أوّل تعديل.
+        const locs = await odoo.searchRead("hr.work.location", [],
+          ["name"], { limit: 200, order: "name" });
         const used = await odoo.searchRead("hr.employee", [["job_title", "!=", false]],
           ["job_title"], { limit: 400 });
 
@@ -4977,6 +4982,7 @@ const actions = {
 
         return {
           departments: deps.map((d) => d.name).filter(Boolean),
+          branches: locs.map((x) => x.name).filter(Boolean),
           jobs: [...all].sort(ar),
           jobsByDept: Object.fromEntries(
             Object.entries(byDept).map(([d, s]) => [d, [...s].sort(ar)])),
@@ -4984,8 +4990,8 @@ const actions = {
           nationalities: NATIONALITIES,
         };
       },
-      async () => ({ departments: [], jobs: [], jobsByDept: {}, nationalities: [] }),
-      { emptyOnError: () => ({ departments: [], jobs: [], jobsByDept: {}, nationalities: [] }) }
+      async () => ({ departments: [], branches: [], jobs: [], jobsByDept: {}, nationalities: [] }),
+      { emptyOnError: () => ({ departments: [], branches: [], jobs: [], jobsByDept: {}, nationalities: [] }) }
     );
   },
 
