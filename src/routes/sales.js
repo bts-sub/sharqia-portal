@@ -74,9 +74,43 @@ r.use("/api/sales", async (req, res, next) => {
     if (!user) return res.status(401).json({ error: "سجّل الدخول من جديد", auth: true });
     req.appUser = user;
     req.appToken = token;
+    // أي تغييرٍ من هذا الجهاز يمسح قراءاته المحفوظة (عند بدء الطلب وعند انتهائه): ما يفعله البائع يراه فورًا
+    if (req.method !== "GET") { forgetReads(token); res.on("finish", () => forgetReads(token)); }
     next();
   } catch (e) { next(odooError(e)); }
 });
+
+// ⚠️ قوائم الطلبات وعدّاداتها واللوحة تُطلب مع كل فتح شاشةٍ من كل جوال، وأودو على السحابة يقبل نحو طلبٍ في الثانية
+//    بلا طلباتٍ متوازية: ردّ «طلبات كثيرة» (429) على البيع نفسه — 15 مرّةً رآها البائعون في ساعة (2026-12-07).
+//    فتُحفظ لكل جلسة 15 ثانية (READ_TTL_MS)، والطلبات المتزامنة للقراءة نفسها طلبٌ واحد. وما يأتي من غيره (طلبٌ
+//    حُوِّل إليه، عدّاد الكاشير) قد يتأخّر حتى 15 ثانية — قرار المالك.
+const READ_TTL = Math.max(0, Number(process.env.SALES_READ_TTL_MS) || 15_000), READ_MAX = 1000;
+const reads = new Map();             // `${رمز}|${مفتاح}` ← {at, data}
+const readsPending = new Map();      // `${رمز}|${مفتاح}` ← {gen, p}
+const readGen = new Map();           // رمز ← رقم إصدار يزيد مع كل تغيير: قراءةٌ بدأت قبله لا تُحفظ بعده
+function forgetReads(token) {
+  if (!token) return;
+  readGen.set(token, (readGen.get(token) || 0) + 1);
+  if (readGen.size > READ_MAX * 2) readGen.delete(readGen.keys().next().value);
+  for (const k of reads.keys()) if (k.startsWith(token + "|")) reads.delete(k);
+  for (const k of readsPending.keys()) if (k.startsWith(token + "|")) readsPending.delete(k);
+}
+function cachedRead(req, key, fn) {
+  const token = req.appToken, k = token + "|" + key, gen = readGen.get(token) || 0;
+  const hit = reads.get(k);
+  if (hit && Date.now() - hit.at < READ_TTL) return Promise.resolve(hit.data);
+  const pending = readsPending.get(k);
+  if (pending && pending.gen === gen) return pending.p;
+  const p = fn().then((data) => {
+    if ((readGen.get(token) || 0) === gen) {
+      reads.delete(k); reads.set(k, { at: Date.now(), data });
+      while (reads.size > READ_MAX) reads.delete(reads.keys().next().value);
+    }
+    return data;
+  }).finally(() => { if (readsPending.get(k)?.p === p) readsPending.delete(k); });
+  readsPending.set(k, { gen, p });
+  return p;
+}
 const perm = (name) => (req, res, next) =>
   (req.appUser && req.appUser.perms && req.appUser.perms[name]) ? next() : next(forbidden("لا صلاحية لك لهذا الإجراء"));
 
@@ -200,7 +234,7 @@ r.get("/api/sales/stock/:code", run(async (req, res) => {
 // كلٌّ يُرجع الحالة كاملة؛ ونقطة بيع البائع تتغيّر، فتُمسح جلسته من الذاكرة ليقرأها التطبيق من أودو.
 const visitOut = (req, out) => { sessions.delete(req.appToken); return out; };
 r.get("/api/sales/visits", run(async (req, res) => {
-  res.json(await execKw(APP, "app_visit_status", [req.appToken]));
+  res.json(await cachedRead(req, "visits", () => execKw(APP, "app_visit_status", [req.appToken])));
 }));
 r.post("/api/sales/visits", run(async (req, res) => {
   const { config_id, note } = req.body || {};
@@ -471,7 +505,7 @@ r.post("/api/sales/pickup-orders", run(async (req, res) => {
 
 r.get("/api/sales/mf-links", run(async (req, res) => {
   const limit = Math.min(num(req.query.limit, 30), 100);
-  res.json(await execKw(APP, "app_list", [req.appToken, limit]));
+  res.json(await cachedRead(req, "mf-links:" + limit, () => execKw(APP, "app_list", [req.appToken, limit])));
 }));
 
 // تفاصيل الفاتورة؛ ?refresh=1 يحدّث حالة الدفع من ماي فاتورة الآن (قراءة فقط)
@@ -564,10 +598,11 @@ const orderLines = (lines) => (Array.isArray(lines) ? lines : []).map((l) => ({
 }));
 
 r.get("/api/sales/pos-orders", run(async (req, res) => {
-  res.json(await execKw(APP, "app_order_list", [req.appToken, String(req.query.box || "open"), Math.min(num(req.query.limit, 40), 100)]));
+  const box = String(req.query.box || "open"), limit = Math.min(num(req.query.limit, 40), 100);
+  res.json(await cachedRead(req, `orders:${box}:${limit}`, () => execKw(APP, "app_order_list", [req.appToken, box, limit])));
 }));
 r.get("/api/sales/pos-orders/counts", run(async (req, res) => {
-  res.json(await execKw(APP, "app_order_counts", [req.appToken]));
+  res.json(await cachedRead(req, "order-counts", () => execKw(APP, "app_order_counts", [req.appToken])));
 }));
 // سائحٌ يسترد الضريبة (Global Blue): العلامة وباركود تطبيقه، وأودو يفحص استحقاقه من جوازه
 const taxFreeKw = (body, out = {}) => {
@@ -689,7 +724,7 @@ r.get("/api/sales/tailor/setup", run(async (req, res) => {
   res.json(await execKw(APP, "app_tailor_setup", [req.appToken]));
 }));
 r.get("/api/sales/tailor/counts", run(async (req, res) => {
-  res.json(await execKw(APP, "app_tailor_counts", [req.appToken]));
+  res.json(await cachedRead(req, "tailor-counts", () => execKw(APP, "app_tailor_counts", [req.appToken])));
 }));
 // باركود التذكرة (TL…) أو رقمها (SO 0124) أو جوال العميل
 r.get("/api/sales/tailor/find", run(async (req, res) => {
@@ -729,7 +764,8 @@ r.post(`/api/sales/tailor/:id(\\d+)/:action(${TAILOR_ACTIONS})`, run(async (req,
 
 // ───────────────────────── لوحة مبيعات الموظف ─────────────────────────
 r.get("/api/sales/dashboard", run(async (req, res) => {
-  res.json(await execKw(APP, "app_dashboard", [req.appToken, String(req.query.period || "month"), num(req.query.user) || false]));
+  const period = String(req.query.period || "month"), user = num(req.query.user) || false;
+  res.json(await cachedRead(req, `dashboard:${period}:${user}`, () => execKw(APP, "app_dashboard", [req.appToken, period, user])));
 }));
 
 // ───────────────────────── استلام مخزن الفرع واعتماد الجودة (المشرف) ─────────────────────────
