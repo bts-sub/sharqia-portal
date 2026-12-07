@@ -1584,7 +1584,11 @@ function assertContactShapes(params) {
 // ---------------------------------------------------------------------------
 async function assertLeaveSigned(params, ctx) {
   if (String(params?.category || "") !== "leave") return;
-  if (params?.extra?.signature || params?.signature) return;
+  // ⚠️ التوقيعُ صار الاسمَ لا صورةً مرسومة: الشاشةُ ترسل `signedName`.
+  //    و`signature` يبقى مقبولًا من نسخةٍ قديمةٍ على جهازٍ لم يُحدَّث بعد —
+  //    فلا يُحبَس موظّفٌ عن إجازته لأنّ تطبيقَه لم يُعِد التحميل بعد.
+  if (params?.extra?.signedName || params?.signedName
+    || params?.extra?.signature || params?.signature) return;
   const login = ctx?.user?.login;
   if (!login) return;
   try {
