@@ -49,8 +49,9 @@ r.use("/api/sales", (req, res, next) => {
 // ورابط الدفع الذي يصل العميل (/pay/<رمز> ← /api/sales/pay/<رمز>): عامٌّ بلا جلسة، ورمزه العشوائي هو حمايته
 const PUBLIC = [/^\/api\/sales\/health$/, /^\/api\/sales\/login$/, /^\/api\/sales\/products\/\d+\/image$/,
   /^\/api\/sales\/pay\/[A-Za-z0-9_-]{16,64}$/];
-const sessions = new Map();          // رمز ← {user, at}: كاش دقيقة كي لا يُسأل أودو مع كل طلب
-const SESSION_TTL = 60_000;
+const sessions = new Map();          // رمز ← {user, at}: كاش 3 دقائق كي لا يُسأل أودو مع كل طلب
+// (كانت دقيقة؛ أودو على السحابة يقبل نحو طلبٍ في الثانية، وكل بائعٍ نشِط كان فحصًا كل دقيقة — 2026-12-07)
+const SESSION_TTL = 180_000;
 const tokenOf = (req) => String(req.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
 
 async function sessionUser(token) {
@@ -122,7 +123,7 @@ r.post("/api/sales/logout", run(async (req, res) => {
 }));
 
 // «حسابي» ← تغيير الرمز السرّي: الحالي ثم الجديد. أودو يعدّ الحالي الخاطئ كالدخول الخاطئ (قفلٌ بعد 5)، ويُخرج كل
-// الأجهزة ويعيد لهذا الجهاز جلسةً جديدة؛ والأجهزة الأخرى تخرج هنا خلال دقيقة الكاش (SESSION_TTL).
+// الأجهزة ويعيد لهذا الجهاز جلسةً جديدة؛ والأجهزة الأخرى تخرج هنا خلال 3 دقائق الكاش (SESSION_TTL).
 const pinHits = new Map();
 r.post("/api/sales/me/pin", run(async (req, res) => {
   const { old_pin, new_pin } = req.body || {};
@@ -314,18 +315,47 @@ r.post("/api/sales/settings", run(async (req, res) => {
 
 // صورة المنتج (بروكسي من Odoo — image_256). عامّة: الوسم <img> لا يحمل رمز الجلسة، وصور المنتجات
 // منشورة أصلًا في المتجر.
-r.get("/api/sales/products/:id/image", async (req, res, next) => {
-  try {
-    const id = num(req.params.id);
+// ⚠️ صور المنتجات من ذاكرة البوابة نصف ساعة — والمنتج بلا صورة أيضًا. كانت كل قائمة منتجات في كل جوال تسأل أودو
+//    عن كل صورة (والـ404 لا يُخزَّن في الجوال): نحو 380 طلبًا في 20 دقيقة، وأودو على السحابة يقبل نحو طلبٍ في
+//    الثانية فردّ «طلبات كثيرة» (429) على البيع نفسه (2026-12-07). الطلبات المتزامنة للصورة نفسها تنتظر طلبًا واحدًا.
+const IMG_TTL = 30 * 60_000, IMG_MAX_BYTES = 12 * 1024 * 1024, IMG_MAX_ITEMS = 6000;
+const imgCache = new Map();          // رقم المنتج ← {at, buf|null, ct}
+const imgPending = new Map();        // رقم المنتج ← وعدُ طلبٍ جارٍ لأودو
+let imgBytes = 0;
+function imgDrop(id) {
+  const h = imgCache.get(id);
+  if (h) { imgBytes -= h.buf ? h.buf.length : 0; imgCache.delete(id); }
+}
+function imgPut(id, buf, ct) {
+  imgDrop(id);
+  imgCache.set(id, { at: Date.now(), buf, ct });
+  imgBytes += buf ? buf.length : 0;
+  while ((imgBytes > IMG_MAX_BYTES || imgCache.size > IMG_MAX_ITEMS) && imgCache.size) imgDrop(imgCache.keys().next().value);
+}
+async function productImage(id) {
+  const hit = imgCache.get(id);
+  if (hit && Date.now() - hit.at < IMG_TTL) return hit;
+  if (imgPending.has(id)) return imgPending.get(id);
+  const p = (async () => {
     const rows = await searchRead("product.product", [["id", "=", id]], ["image_256"]);
     const b64 = rows[0] && rows[0].image_256;
-    if (!b64) return res.status(404).end();
+    if (!b64) { imgPut(id, null, ""); return imgCache.get(id); }
     const ct = b64.startsWith("/9j/") ? "image/jpeg"
       : b64.startsWith("R0lGOD") ? "image/gif"
       : b64.startsWith("UklGR") ? "image/webp" : "image/png";
-    res.set("Content-Type", ct);
+    imgPut(id, Buffer.from(b64, "base64"), ct);
+    return imgCache.get(id);
+  })().finally(() => imgPending.delete(id));
+  imgPending.set(id, p);
+  return p;
+}
+r.get("/api/sales/products/:id/image", async (req, res, next) => {
+  try {
+    const img = await productImage(num(req.params.id));
+    if (!img.buf) { res.set("Cache-Control", "public, max-age=1800"); return res.status(404).end(); }
+    res.set("Content-Type", img.ct);
     res.set("Cache-Control", "public, max-age=86400");
-    res.send(Buffer.from(b64, "base64"));
+    res.send(img.buf);
   } catch (e) { next(e); }
 });
 

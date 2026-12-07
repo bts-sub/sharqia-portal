@@ -35,27 +35,49 @@ function describeNetError(e, url) {
 // ⚠️ كل ردٍّ ليس 200 من JSON-RPC خطأٌ يُرمى — لا «نتيجة فارغة». كان 4xx (كـ429 «طلبات كثيرة» من أودو أونلاين/
 //    Odoo.sh) يمرّ صامتًا فيرجع undefined، فيقرؤه فحصُ جلسة تطبيق المبيعات (app_check) «جلسةً منتهية»: يخرج البائع
 //    من التطبيق، أو يرجع /me?fresh=1 بـnull فيتوقّف التطبيق على «null is not an object (me.name)»، أو يُرفض دخولٌ
-//    برمزٍ صحيح (2026-12-07). و429 يعني أن الطلب لم يُنفَّذ: يُعاد مرّة بعد لحظة.
-const RETRY_429_MS = 700;
-async function rpcTo(url, service, method, args, timeoutMs, retried = false) {
+//    برمزٍ صحيح (2026-12-07). و429 يعني أن الطلب لم يُنفَّذ: يُعاد حتى 3 مرّات بانتظارٍ يتضاعف.
+//
+// ⚠️ وأودو على السحابة يقبل نحو طلبٍ في الثانية بلا طلباتٍ متوازية، وكل الفروع تكلّمه من هذا الخادم وحده:
+//    فلا يخرج إليه أكثر من ODOO_MAX_INFLIGHT طلبًا معًا، والباقي ينتظر دوره هنا بدل أن يُردّ بـ429.
+const RETRY_429_MS = [700, 1600, 3200];
+const MAX_INFLIGHT = Math.max(1, Number(process.env.ODOO_MAX_INFLIGHT) || 4);
+let inflight = 0;
+const waiting = [];
+function acquireSlot() {
+  if (inflight < MAX_INFLIGHT) { inflight++; return Promise.resolve(); }
+  return new Promise((ok) => waiting.push(ok));
+}
+function releaseSlot() {
+  const next = waiting.shift();
+  if (next) next(); else inflight--;
+}
+const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+
+async function rpcTo(url, service, method, args, timeoutMs, attempt = 0) {
   if (!url) throw new Error("عنوان خادم Odoo غير مضبوط");
-  let res;
+  let res, data;
+  await acquireSlot();
   try {
-    res = await fetch(url + "/jsonrpc", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ jsonrpc: "2.0", method: "call", params: { service, method, args }, id: Date.now() }),
-      signal: AbortSignal.timeout(timeoutMs || config.odoo.timeoutMs || 20000),
-    });
-  } catch (e) {
-    throw describeNetError(e, url);
+    try {
+      res = await fetch(url + "/jsonrpc", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", method: "call", params: { service, method, args }, id: Date.now() }),
+        signal: AbortSignal.timeout(timeoutMs || config.odoo.timeoutMs || 20000),
+      });
+    } catch (e) {
+      throw describeNetError(e, url);
+    }
+    // جسم ردّ 429 يُقرأ ويُرمى (لا يبقى الاتصال معلّقًا)
+    data = res.status === 429 ? (await res.text().catch(() => ""), null) : await res.json().catch(() => null);
+  } finally {
+    releaseSlot();
   }
-  if (res.status === 429 && !retried) {
-    console.warn("⚠️ ODOO_HTTP " + JSON.stringify({ status: 429, service, method: args?.[4] ? `${args[3]}.${args[4]}` : method, retry: true }));
-    await new Promise((ok) => setTimeout(ok, RETRY_429_MS));
-    return rpcTo(url, service, method, args, timeoutMs, true);
+  if (res.status === 429 && attempt < RETRY_429_MS.length) {
+    console.warn("⚠️ ODOO_HTTP " + JSON.stringify({ status: 429, service, method: args?.[4] ? `${args[3]}.${args[4]}` : method, retry: attempt + 1 }));
+    await sleep(RETRY_429_MS[attempt] + Math.floor(Math.random() * 300));
+    return rpcTo(url, service, method, args, timeoutMs, attempt + 1);
   }
-  const data = await res.json().catch(() => null);
   if (!res.ok && !(data && data.error)) {
     console.warn("⚠️ ODOO_HTTP " + JSON.stringify({ status: res.status, service, method: args?.[4] ? `${args[3]}.${args[4]}` : method }));
     throw new Error(res.status === 429
