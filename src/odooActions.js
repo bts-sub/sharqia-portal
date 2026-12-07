@@ -1497,13 +1497,12 @@ function assertSickWindow(params, empId) {
 // ---------------------------------------------------------------------------
 const DESC_MIN = 10;
 
+// ⚠️ والعنوانُ لم يَعُد يُكتب: صار يُبنى من اسم الخدمة ويُعرَض للقراءة لا
+//    للتعديل (بطلب المالك)، فسقط شرطُه. وبقي شرطُ الجسم وحدَه، وهو الذي
+//    يحمل المعنى: «طلب موارد بشرية عام» بجسمٍ خالٍ لا يقول شيئًا.
 function assertGeneralHasBody(params) {
   if (String(params?.category || "") !== "general") return;
-  const title = String(params?.title || "").trim();
-  const svc = String(params?.service || "").trim();
   const desc = String(params?.desc || params?.description || "").trim();
-  if (!title || title === svc || title === `طلب ${svc}`)
-    throw new Error("اكتب عنوانًا يقول ما تطلبه — لا يكفي اسمُ الخدمة.");
   if (desc.length < DESC_MIN)
     throw new Error(`اكتب تفاصيلَ طلبك (${DESC_MIN} أحرفٍ على الأقل) — `
       + "من يقرؤه لا يعرف المطلوب بلا بيان.");
