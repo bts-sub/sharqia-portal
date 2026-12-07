@@ -55,7 +55,7 @@ const EMP_ME_FIELDS = [...EMP_FIELDS, "job_id", "mobile_phone", "private_phone",
   // الجنسية: تحدّد أيّ رقمٍ يُعرض — الهوية للسعودي والإقامة لغيره
   "country_id",
   // تاريخ التعيين الحقيقي: joining_date في أودو هو تاريخ إنشاء السجل
-  "sharqia_hire_date"];
+  "sharqia_hire_date", "sharqia_smart_att"];
 
 /**
  * الاسم المختصر للواجهات: الاسم الأول والأخير فقط. الاسم الكامل (رباعيًّا أو
@@ -574,6 +574,8 @@ function mapEmployee(rec) {
     // صورة الموظف من أودو كـ data URI جاهزة للعرض في <img> مباشرة
     photo: imgDataUri(rec.image_256 || rec.image_128),
     leaveBalance: rec.leaveBalance ?? null,
+    // الحضورُ الذكيُّ لمن فُتح له وحدَه — ومن لا، حلّت بطاقتُه المهنيّة مكانَه.
+    smartAtt: !!rec.sharqia_smart_att,
   };
 }
 
