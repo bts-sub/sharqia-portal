@@ -32,7 +32,12 @@ function describeNetError(e, url) {
   return new Error(`تعذّر الوصول إلى خادم Odoo (${url}): ${why}${code ? ` [${code}]` : ""}`);
 }
 
-async function rpcTo(url, service, method, args, timeoutMs) {
+// ⚠️ كل ردٍّ ليس 200 من JSON-RPC خطأٌ يُرمى — لا «نتيجة فارغة». كان 4xx (كـ429 «طلبات كثيرة» من أودو أونلاين/
+//    Odoo.sh) يمرّ صامتًا فيرجع undefined، فيقرؤه فحصُ جلسة تطبيق المبيعات (app_check) «جلسةً منتهية»: يخرج البائع
+//    من التطبيق، أو يرجع /me?fresh=1 بـnull فيتوقّف التطبيق على «null is not an object (me.name)»، أو يُرفض دخولٌ
+//    برمزٍ صحيح (2026-12-07). و429 يعني أن الطلب لم يُنفَّذ: يُعاد مرّة بعد لحظة.
+const RETRY_429_MS = 700;
+async function rpcTo(url, service, method, args, timeoutMs, retried = false) {
   if (!url) throw new Error("عنوان خادم Odoo غير مضبوط");
   let res;
   try {
@@ -45,10 +50,22 @@ async function rpcTo(url, service, method, args, timeoutMs) {
   } catch (e) {
     throw describeNetError(e, url);
   }
-  if (!res.ok && res.status >= 500) {
-    throw new Error(`خادم Odoo ردّ بخطأ ${res.status} — تحقّق من حالة البِلد على Odoo.sh`);
+  if (res.status === 429 && !retried) {
+    console.warn("⚠️ ODOO_HTTP " + JSON.stringify({ status: 429, service, method: args?.[4] ? `${args[3]}.${args[4]}` : method, retry: true }));
+    await new Promise((ok) => setTimeout(ok, RETRY_429_MS));
+    return rpcTo(url, service, method, args, timeoutMs, true);
   }
-  const data = await res.json().catch(() => ({}));
+  const data = await res.json().catch(() => null);
+  if (!res.ok && !(data && data.error)) {
+    console.warn("⚠️ ODOO_HTTP " + JSON.stringify({ status: res.status, service, method: args?.[4] ? `${args[3]}.${args[4]}` : method }));
+    throw new Error(res.status === 429
+      ? "أودو مشغول (طلبات كثيرة) — حاول بعد لحظات"
+      : `خادم Odoo ردّ بخطأ ${res.status} — تحقّق من حالة البِلد على Odoo.sh`);
+  }
+  if (!data || typeof data !== "object" || (!data.error && !("result" in data))) {
+    console.warn("⚠️ ODOO_HTTP " + JSON.stringify({ status: res.status, service, unreadable: true }));
+    throw new Error("لم يصل ردٌّ مقروء من أودو — حاول مرة أخرى");
+  }
   if (data.error) {
     // ⚠️ رسالةُ أودو تُنقّى قبل أن تُعرض: قد تأتي أثرًا كاملًا
     //    (traceback) ينتهي بـ«odoo.exceptions.ValidationError: النصّ»،

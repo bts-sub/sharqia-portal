@@ -105,7 +105,13 @@ r.post("/api/sales/login", run(async (req, res) => {
 
 // ?fresh=1: من أودو لا من الذاكرة — بعد انتقال البائع لفرعٍ آخر أو رجوعه تتغيّر نقطة بيعه
 r.get("/api/sales/me", run(async (req, res) => {
-  if (req.query.fresh) { sessions.delete(req.appToken); return res.json(await sessionUser(req.appToken)); }
+  if (req.query.fresh) {
+    sessions.delete(req.appToken);
+    // انتهت بين الفحصين (رمزٌ جديد عُيِّن له مثلًا): 401 فيُخرجه التطبيق لشاشة الدخول — لا null يوقفه على «me.name»
+    const fresh = await sessionUser(req.appToken);
+    if (!fresh) return res.status(401).json({ error: "سجّل الدخول من جديد", auth: true });
+    return res.json(fresh);
+  }
   res.json(req.appUser);
 }));
 
