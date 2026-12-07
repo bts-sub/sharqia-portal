@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <script>try{var t=localStorage.getItem("salesTheme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
-<script src="/static/i18n-dict.js?v=3.139.0"></script>
+<script src="/static/i18n-dict.js?v=3.144.0"></script>
 <script src="/static/i18n.js?v=3.101.0"></script>
 <title>مبيعات بيت العباءة الشرقية</title>
 <meta name="description" content="فواتير ولينكات دفع ماي فاتورة بالمنتجات — موصّل بأودو." />
@@ -3230,7 +3230,23 @@
     return '<div class="li" data-po="' + o.id + '"><div class="avatar">' + esc(initials(who)) + '</div><div class="grow"><div class="ellip" style="font-weight:800">' + esc(who) + '</div>'
       + '<div class="muted num ellip">' + (o.code ? 'كود ' + o.code + ' · ' : '') + esc(o.name) + ' · ' + esc(o.pos.name) + (o.from_pos && o.state === "transfer" ? ' · من ' + esc(o.from_pos) : '') + ' · ' + esc(ago(o.updated)) + '</div>'
       + (o.locked_by ? '<div class="muted" style="color:var(--warn)">مفتوح عند ' + esc(o.locked_by) + '</div>' : '') + '</div>'
-      + '<div style="text-align:left"><div class="amt num">' + money(o.amount) + '</div><div style="margin-top:4px">' + (o.staff ? '<span class="pill p-info">موظف</span> ' : '') + (o.pickup ? '<span class="pill p-info">يدفع ويستلم</span> ' : '') + (o.tax_free ? '<span class="pill p-info">Tax Free</span> ' : '') + (o.waiting ? '<span class="pill p-warn">بانتظار الكاشير</span> ' : '') + pill(KIND, o.kind) + ' ' + pill(PO, o.state) + '</div></div></div>';
+      + '<div style="text-align:left"><div class="amt num">' + money(o.amount) + '</div><div style="margin-top:4px">' + (o.staff ? '<span class="pill p-info">موظف</span> ' : '') + (o.pickup ? '<span class="pill p-info">يدفع ويستلم</span> ' : '') + (o.tax_free ? '<span class="pill p-info">Tax Free</span> ' : '') + (o.waiting ? '<span class="pill p-warn">بانتظار الكاشير</span> ' : '') + mergedPill(o) + pill(KIND, o.kind) + ' ' + pill(PO, o.state) + '</div></div></div>';
+  }
+  // الكاشير ضمّ طلب عميلٍ لطلب عميلٍ آخر ليدفعهما معًا (أختها أو أمها): «مع كود 5» على المضموم، و«+ كود 7» على ما ضُمّ إليه
+  function mergedCodes(m){ return (m && m.codes || []).map(function(c){ return "كود " + c; }).join("، "); }
+  function mergedPill(o){
+    var m = o.merged; if (!m) return "";
+    if (m["with"]) return '<span class="pill p-info">مع كود ' + m["with"] + '</span> ';
+    return m.codes && m.codes.length ? '<span class="pill p-info">+ ' + esc(mergedCodes(m)) + '</span> ' : "";
+  }
+  function mergedNote(o){
+    var m = o.merged; if (!m) return "";
+    var paid = o.state === "paid";
+    if (m["with"]) return '<div class="note">' + (paid ? 'اندفع مع كود ' + m["with"] + ' — الكاشير ضمّه لطلب عميلٍ آخر ودفعه العميل معه.'
+      : 'الكاشير ضمّه مع كود ' + m["with"] + ' ليدفعهما العميل معًا. للتعديل اطلب من الكاشير «فصل» أولًا.') + '</div>';
+    if (!m.codes || !m.codes.length) return "";
+    return '<div class="note">' + (paid ? 'اندفع معه ' + esc(mergedCodes(m)) + ' — ضمّها الكاشير.'
+      : 'الكاشير ضمّ إليه ' + esc(mergedCodes(m)) + ' ليدفعها العميل معًا. للتعديل اطلب من الكاشير «فصل» أولًا.') + '</div>';
   }
   function wirePosRows(root){ $$("[data-po]", root).forEach(function(el){ el.onclick = function(){ screenPosOrder(+el.getAttribute("data-po")); }; }); }
   // عميلٌ بدأ طلبه مع زميل: يفتحه هذا الموظف بكوده اليومي أو بجواله، فينتقل إليه ويكمل عليه
@@ -3282,7 +3298,7 @@
   function renderPosOrder(o){
     var can2 = o.can, who = o.partner ? o.partner.name : "عميل معرض";
     main.innerHTML = '<div class="h1"><button class="icon-btn" id="bk" aria-label="رجوع">' + ICON.back + '</button><span class="grow num">' + esc(o.name) + '</span><button class="icon-btn" id="rf" aria-label="تحديث">' + ICON.refresh + '</button></div>'
-      + '<div class="hero"><div class="row between"><span style="font-weight:700">' + esc(who) + '</span><span>' + (o.staff ? '<span class="pill p-info">موظف</span> ' : '') + (o.pickup ? '<span class="pill p-info">يدفع ويستلم</span> ' : '') + (o.tax_free ? '<span class="pill p-info">Tax Free</span> ' : '') + pill(KIND, o.kind) + ' ' + pill(PO, o.state) + '</span></div><div class="big num">' + money(o.staff ? o.staff.net : o.amount) + '</div>'
+      + '<div class="hero"><div class="row between"><span style="font-weight:700">' + esc(who) + '</span><span>' + (o.staff ? '<span class="pill p-info">موظف</span> ' : '') + (o.pickup ? '<span class="pill p-info">يدفع ويستلم</span> ' : '') + (o.tax_free ? '<span class="pill p-info">Tax Free</span> ' : '') + mergedPill(o) + pill(KIND, o.kind) + ' ' + pill(PO, o.state) + '</span></div><div class="big num">' + money(o.staff ? o.staff.net : o.amount) + '</div>'
       + '<div class="meta num">' + (o.returned ? 'يرجع ' + o.returned + (o.count ? ' · بديل ' + o.count : '') : o.count + ' قطعة') + ' · بدأه ' + esc(o.seller) + (o.origin ? ' · من الفاتورة ' + esc(o.origin) : '') + (o.ticket ? ' · رقم الكاشير ' + esc(o.ticket) : '') + '</div>'
       + '<div class="route">' + o.route.map(function(r){ return '<span class="' + (r.current ? "on" : "") + '">' + esc(r.name) + '</span>'; }).join("") + '</div></div>'
       + (o.code && (o.state === "open" || o.state === "transfer") ? '<div class="card dcode"><div class="grow"><b>كود العميل</b><div class="muted">قُله للعميل: أي بائعٍ في الفرع يفتح طلبه بالكود'
@@ -3296,6 +3312,7 @@
       + (o.waiting ? '<div class="note">الكاشير مقفول — الطلب هيوصله لوحده أول ما يفتح، والعميل يحاسب بالكود ده.</div>' : '')
       + (o.locked_by ? '<div class="note">مفتوح الآن عند ' + esc(o.locked_by) + ' — للعرض فقط حتى ينتهي.</div>' : '')
       + (o.state === "cashier" ? '<div class="note">عند كاشير ' + esc(o.cashier) + ' — يظهر في طلبات نقطة البيع برقم ' + esc(o.ticket) + '.</div>' : '')
+      + mergedNote(o)
       + '<div class="card"><div class="h2">الأصناف</div>' + (o.lines.length ? posLinesHtml(o) : '<div class="muted">لا أصناف بعد</div>')
       + '<div class="tot-row"><b>' + totLabel(o.amount, o.kind) + '</b><b class="num" style="font-size:17px">' + money(Math.abs(o.amount)) + '</b></div></div>'
       + (o.tax_free ? '<div class="card"><div class="h2">استرداد ضريبة السائح (Global Blue)</div>'
