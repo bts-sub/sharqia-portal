@@ -1805,17 +1805,17 @@
   // ════════════ الكاميرا وقارئ الباركود ════════════
   // الكاميرا بأعلى دقة يعطيها الجوال، ويُقرأ ما داخل الإطار المرسوم فقط (ومعه هامش) فيكبر الملصق الصغير.
   // القارئ: المدمج في المتصفح إن قرأ Code128 (أندرويد)، وإلا zxing-cpp مترجمًا WebAssembly ومستضافًا في
-  // /static/vendor (آيفون). ملصقات المعرض Code128 حرارية صغيرة خلف كيس لامع: قارئ جافاسكربت الخالص
+  // /static/scan (آيفون؛ لا «vendor» في المسار: جدار Cloudflare يحجب كل مسارٍ فيه /vendor/)؛ ملصقات المعرض Code128 حرارية صغيرة خلف كيس لامع: قارئ جافاسكربت الخالص
   // (html5-qrcode) لم يقرأها على الآيفون، وكان يرسم إطاره ويزيح رأس الشاشة.
   var LINEAR = ["code_128", "code_39", "code_93", "codabar", "ean_13", "ean_8", "itf", "upc_a", "upc_e"];
   var zxingLib = null;
   function loadZxing(){
     if (zxingLib) return zxingLib;
     zxingLib = new Promise(function(ok, fail){
-      var s = document.createElement("script"); s.src = "/static/vendor/barcode-detector-3.2.3.js";
+      var s = document.createElement("script"); s.src = "/static/scan/barcode-detector-3.2.3.js";
       s.onload = function(){
         var A = window.BarcodeDetectionAPI;
-        A.setZXingModuleOverrides({locateFile: function(path, prefix){ return /\.wasm$/.test(path) ? "/static/vendor/zxing_reader-3.1.6.wasm" : prefix + path; }});
+        A.setZXingModuleOverrides({locateFile: function(path, prefix){ return /\.wasm$/.test(path) ? "/static/scan/zxing_reader-3.1.6.wasm" : prefix + path; }});
         ok(A);
       };
       s.onerror = function(){ zxingLib = null; fail(new Error("scanlib")); };
