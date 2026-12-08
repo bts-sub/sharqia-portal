@@ -39,7 +39,14 @@ function describeNetError(e, url) {
 //
 // ⚠️ وأودو على السحابة يقبل نحو طلبٍ في الثانية بلا طلباتٍ متوازية، وكل الفروع تكلّمه من هذا الخادم وحده:
 //    فلا يخرج إليه أكثر من ODOO_MAX_INFLIGHT طلبًا معًا، والباقي ينتظر دوره هنا بدل أن يُردّ بـ429.
-const RETRY_429_MS = [700, 1600, 3200];
+//
+// ⚠️ و429 ليس «هذا الطلبُ زائد» بل «أودو يحجب هذا الخادم ثوانيَ» (2026-12-08: «تعذّر الجلب — أودو مشغول» عند تحديث
+//    قائمة الطلبات بعد 3 إعادات). كان كلُّ طلبٍ يُعيد وحده والطلباتُ الجديدة تخرج في أثناء الحجب فتُطيله. الآن أوّلُ 429
+//    يوقف كلَّ ما يخرج لأودو (المبيعات وبوابة الموظفين) مهلةً واحدة، تطول إن ردّ 429 بعدها (1 ← 2 ← 4 ثوانٍ) وترجع
+//    لأوّلها مع أوّل ردٍّ سليم؛ والطلب يُعاد حتى 4 مرّات (نحو 11 ثانية) قبل أن يرى البائع «أودو مشغول».
+const COOL_MS = [1000, 2000, 4000];
+const MAX_429_RETRIES = 4;
+let coolUntil = 0, coolStep = 0, coolSetAt = 0;
 const MAX_INFLIGHT = Math.max(1, Number(process.env.ODOO_MAX_INFLIGHT) || 4);
 let inflight = 0;
 const waiting = [];
@@ -52,12 +59,25 @@ function releaseSlot() {
   if (next) next(); else inflight--;
 }
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+async function waitCool() {
+  let w;
+  while ((w = coolUntil - Date.now()) > 0) await sleep(w + Math.floor(Math.random() * 400));
+}
+function noteBusy(sentAt) {
+  // طلبٌ خرج قبل بدء المهلة الحالية لا يُطيلها (كانت أربعةٌ في الطريق معًا)؛ أمّا ما خرج بعدها فأودو ما زال يحجب
+  if (sentAt < coolSetAt) return;
+  coolSetAt = Date.now();
+  coolUntil = Math.max(coolUntil, coolSetAt + COOL_MS[Math.min(coolStep, COOL_MS.length - 1)]);
+  coolStep++;
+}
 
 async function rpcTo(url, service, method, args, timeoutMs, attempt = 0) {
   if (!url) throw new Error("عنوان خادم Odoo غير مضبوط");
-  let res, data;
+  let res, data, sentAt;
   await acquireSlot();
   try {
+    await waitCool();
+    sentAt = Date.now();
     try {
       res = await fetch(url + "/jsonrpc", {
         method: "POST",
@@ -73,11 +93,13 @@ async function rpcTo(url, service, method, args, timeoutMs, attempt = 0) {
   } finally {
     releaseSlot();
   }
-  if (res.status === 429 && attempt < RETRY_429_MS.length) {
-    console.warn("⚠️ ODOO_HTTP " + JSON.stringify({ status: 429, service, method: args?.[4] ? `${args[3]}.${args[4]}` : method, retry: attempt + 1 }));
-    await sleep(RETRY_429_MS[attempt] + Math.floor(Math.random() * 300));
-    return rpcTo(url, service, method, args, timeoutMs, attempt + 1);
-  }
+  if (res.status === 429) {
+    noteBusy(sentAt);
+    if (attempt < MAX_429_RETRIES) {
+      console.warn("⚠️ ODOO_HTTP " + JSON.stringify({ status: 429, service, method: args?.[4] ? `${args[3]}.${args[4]}` : method, retry: attempt + 1 }));
+      return rpcTo(url, service, method, args, timeoutMs, attempt + 1);
+    }
+  } else if (res.ok) coolStep = 0;
   if (!res.ok && !(data && data.error)) {
     console.warn("⚠️ ODOO_HTTP " + JSON.stringify({ status: res.status, service, method: args?.[4] ? `${args[3]}.${args[4]}` : method }));
     throw new Error(res.status === 429
