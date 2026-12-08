@@ -312,6 +312,13 @@ if (fs.existsSync(frontendPath)) {
   const withWide = (src) => src.includes("id=\"sq-wide\"") ? src
     : src.replace("</head>", `${WIDE_CSS}</head>`);
 
+
+  // ⚠️ مسحُ بيانات الحساب السابق من الجهاز — يُحقَن كأخويه. والحزمةُ لا
+  // تحمل منه إلّا نداءً واحدًا عند الخروج وآخرَ عند الدخول، فيبقى المنطقُ
+  // في مصدرٍ مقروءٍ ولو أُعيد بناءُ الحزمة. والتفصيلُ في public/sq-wipe.js.
+  const withWipe = (src) => src.includes("/sq-wipe.js") ? src
+    : src.replace("</body>",
+      `<script src="/sq-wipe.js?v=${config.version}" defer></script></body>`);
   // ⚠️ وأرقامُ الكاشِ اليدويّة تتبع النسخةَ أيضًا. كانت `?v=2` ثابتةً بيدٍ
   // في وسم كلِّ سكربت، فتعديلُ `push.js` أو `i18n.js` لا يبلغ الأجهزةَ حتى
   // يُبدَّل الرقمُ معه — ونسيانُه لا يشتكي، يبقى الموظفُ على السكربت القديم
@@ -319,8 +326,8 @@ if (fs.existsSync(frontendPath)) {
   const bust = (src) => src.replace(
     /(src="\/(?:viewer|chpw|push|live|i18n)\.js)\?v=[^"]*"/g,
     `$1?v=${config.version}"`);
-  const indexHtml = withWide(
-    withNavUrl(withSchedule(bust(stamp(fs.readFileSync(frontendPath, "utf8"))))));
+  const indexHtml = withWipe(withWide(
+    withNavUrl(withSchedule(bust(stamp(fs.readFileSync(frontendPath, "utf8")))))));
   const swSource = stamp(fs.readFileSync(path.join(publicDir, "sw.js"), "utf8"));
   console.log(`📦 نسخة التطبيق المنشورة: ${config.version}`);
 

@@ -82,11 +82,39 @@ const MARITAL_AR = {
   single: "أعزب/عزباء", married: "متزوج/متزوجة", cohabitant: "شريك قانوني",
   widower: "أرمل/أرملة", divorced: "مطلق/مطلقة",
 };
-
-
-// الوردية المفتوحة يُنبَّه عليها مرّةً في اليوم لا في كل فتحةٍ للشاشة:
+// الوردية المفتوحة يُنبَّه عليها مرّةً واحدة لا في كل فتحةٍ للشاشة:
 // شاشة الحضور تُفتح عشرات المرات، وإشعارٌ مكرَّر يُقرأ ضجيجًا فيُهمَل.
+//
+// ⚠️ وهذا الحارسُ في الذاكرة وحدَها لا يكفي، وقد ثبت: ٨١٣ إشعارًا
+//    لوردياتٍ مفتوحة، وفي الملفّ الواحد سبعةٌ وثلاثون لحضورٍ واحد
+//    (٢٦-٠٩-٢٠٢٦ ١٤:٥٣). والسبب أنّ الخريطةَ تموت مع الحاوية — وهي
+//    تُعاد مع كل نشر — وتُفرَّغ كلَّها متى تجاوزت خمسَ مئة. فصار
+//    الحارسُ الحقيقيُّ في القاعدة: يُسأل عنها قبل الكتابة.
 const openShiftPinged = new Map();
+
+const OPEN_SHIFT_TITLE = "وردية مفتوحة بلا انصراف";
+
+/**
+ * هل أُشعِر هذا المستخدمُ بهذه الوردية من قبل؟
+ *
+ * المفتاحُ (نوعُ الإشعار + الوردية): العنوانُ يحدّد النوع، ونصُّ الوقت
+ * `when` يحدّد الوردية — وهو تاريخُ الحضور وساعتُه، لا يتكرّر لموظّف.
+ * وهذا سؤالٌ واحدٌ للقاعدة قبل كلِّ كتابة، وثمنُه أرخص من إشعارٍ زائد.
+ */
+async function openShiftAlreadySent(pu, when) {
+  try {
+    const n = await odoo.execKw("sharqia.portal.notification", "search_count", [[
+      ["portal_user_id", "=", pu],
+      ["title", "=", OPEN_SHIFT_TITLE],
+      ["body", "like", when],
+    ]]);
+    return n > 0;
+  } catch (e) {
+    // تعذّر السؤال: لا يُكتب. إشعارٌ ناقصٌ أهونُ من ثمانمئةِ مكرَّر.
+    console.warn("⚠️ تعذّر فحصُ تكرار إشعار الوردية:", e.message);
+    return true;
+  }
+}
 
 /**
  * وردية بلا انصراف: تبقى مفتوحة، ويُبلَّغ بها أهلها.
@@ -96,10 +124,10 @@ const openShiftPinged = new Map();
  * والموارد البشرية لتُغلق بطلب «تصحيح انصراف» بيد إنسان يعرف الوقت.
  */
 async function flagOpenShift(empId, attId, checkIn) {
-  const key = `${attId}:${todayLocal()}`;
+  const key = `${attId}`;
   if (openShiftPinged.get(key)) return;
   openShiftPinged.set(key, true);
-  if (openShiftPinged.size > 500) openShiftPinged.clear();
+  if (openShiftPinged.size > 2000) openShiftPinged.clear();
   try {
     const [emp] = await odoo.searchRead("hr.employee", [["id", "=", empId]], ["name"], { limit: 1 });
     const inL = localParts(checkIn);
@@ -112,12 +140,15 @@ async function flagOpenShift(empId, attId, checkIn) {
       [["employee_id", "=", empId], ["status", "=", "active"]], ["id"], { limit: 1 });
     const hrs = await odoo.searchRead(PU,
       [["role", "in", ["hr", "admin"]], ["status", "=", "active"]], ["id"], { limit: 10 });
-    const mk = (pu, title, text) => odoo.create("sharqia.portal.notification", {
-      portal_user_id: pu, ntype: "system", title, body: text,
-    }).catch(() => {});
-    if (me) await mk(me.id, "وردية مفتوحة بلا انصراف", body);
+    const mk = async (pu, title, text) => {
+      if (await openShiftAlreadySent(pu, when)) return;
+      return odoo.create("sharqia.portal.notification", {
+        portal_user_id: pu, ntype: "system", title, body: text,
+      }).catch(() => {});
+    };
+    if (me) await mk(me.id, OPEN_SHIFT_TITLE, body);
     for (const h of hrs) {
-      await mk(h.id, "وردية مفتوحة بلا انصراف",
+      await mk(h.id, OPEN_SHIFT_TITLE,
         `${emp?.name || ""}: حضور ${when} بلا بصمة انصراف — تحتاج إغلاقًا بطلب «تصحيح انصراف» قبل الرواتب.`);
     }
   } catch (e) { console.warn("⚠️ تعذّر التنبيه على الوردية المفتوحة:", e.message); }
