@@ -47,6 +47,15 @@ router.get("/employee/completion", async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// POST /api/employee/notify-hr → «بلِّغ الموارد البشرية» بما لا يملك الموظف
+//   إكمالَه في ملفّه (المدير المباشر، القسم، الرصيد). مرّةً كلَّ يوم.
+router.post("/employee/notify-hr", async (req, res, next) => {
+  try {
+    const { data } = await runAction("profile.notifyHr", {}, { user: req.user });
+    res.json(data);
+  } catch (e) { next(e); }
+});
+
 // POST /api/custody/:id/ack → إقرار الموظف باستلام عهدته
 router.post("/custody/:id/ack", async (req, res, next) => {
   try {

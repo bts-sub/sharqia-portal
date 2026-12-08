@@ -22,7 +22,7 @@ const CAT_AR = {
   letters: "الخطابات", training: "التدريب", insurance: "التأمين",
   complaint: "الشكاوى", offboard: "إنهاء الخدمة", general: "طلب عام",
 };
-import { isTestMode, profileGateMode } from "../lib/settings.js";
+import { isTestMode, profileGateMode, generalGateOpen } from "../lib/settings.js";
 import { badRequest, notFound, forbidden } from "../lib/errors.js";
 
 const router = Router();
@@ -56,6 +56,11 @@ const COMPLETION_EXEMPT = new Set(["تحديث البيانات"]);
 async function assertProfileComplete(user, p) {
   if (profileGateMode() !== "block") return;
   if (COMPLETION_EXEMPT.has(String(p.service || "").trim())) return;
+  // ⚠️ والطلبُ العامّ بابُ السؤال عن النقص نفسِه: أكثرُ ما ينقص الملفّاتَ
+  //   بيدِ الموارد البشرية لا بيدِ الموظف (المدير المباشر، القسم، الرصيد)،
+  //   فحبسُه عن هذا الباب حبسٌ بما لا يملك إصلاحه. والإعدادُ يُغلقه إن أرادت
+  //   الإدارة: POST /api/settings/general-gate.
+  if (String(p.category || "") === "general" && generalGateOpen()) return;
   const self = String(user.odooEmployeeId || "");
   const ben = String(p.beneficiaryId || "").replace(/^E/, "");
   if (ben && self && ben !== self) return;
@@ -113,18 +118,18 @@ const APPROVER_ROLES = ["manager", "hr", "hrm", "finance", "it", "admin"];
 //   all   = كل طلبات المنشأة (موارد بشرية/أدمن فقط)
 //   inbox = ما ينتظر إجراء صاحب الجلسة (كل الأدوار المعتمِدة)
 function allowedScope(user, asked) {
-  if (asked === "all") return ["hr", "admin"].includes(user.role) ? "all" : "mine";
+  if (asked === "all") return ["hr", "hrm", "admin"].includes(user.role) ? "all" : "mine";
   // صندوق الوارد مفتوح لكل دور: النطاق في odooActions هو الحارس، وهو يضع
   // في وارد الموظف العادي شيئًا واحدًا — مخالصته حين تبلغ مرحلة إقراره.
   if (asked === "inbox") return "inbox";
   return "mine";
 }
 
-// قراءة طلب مفرد: المعتمِد يفتح تفاصيل ما يعتمده.
-// ⚠️ لا تُستخدم allowedScope هنا — تضييقها يمنع المدير من فتح طلب موظفه.
-function readScope(user) {
-  return APPROVER_ROLES.includes(user.role) ? "all" : "mine";
-}
+// ⚠️ لا «نطاقَ» في القراءة المفردة بعد اليوم. كانت الدالّةُ هنا تمنح
+// `scope=all` لكلِّ دورٍ يعتمد شيئًا — والنطاقُ «all» يُلغي شرطَ الملكية في
+// أودو — فصار مديرُ قسمٍ يقرأ كلَّ طلبٍ في المنشأة بتبديل الرقم في الرابط.
+// والإذنُ الآن يُحسَب من الطلب نفسِه (canReadRequest في odooActions): صاحبُه،
+// أو مرافقٌ فيه، أو الموارد البشرية، أو معتمِدٌ في مرحلةٍ جاريةٍ أو مضت.
 
 // ---------------------------------------------------------------------------
 // فرض المرحلة على الخادم قبل تمرير الاعتماد إلى Odoo.
@@ -222,9 +227,11 @@ router.get("/requests/:id", async (req, res, next) => {
     // Odoo مصدر الحقيقة: اقرأ منه أولًا (يقبل رقم Odoo أو رقم الطلب النصي)
     if (!isTestMode()) {
       const { data } = await runAction("request.read",
-        { id: req.params.id, scope: readScope(req.user) },
-        { user: req.user });
+        { id: req.params.id }, { user: req.user });
       if (data) return res.json(data);
+      // ⚠️ «غير موجود» لا «ممنوع»: رمزُ ٤٠٣ يُثبت للمجرِّب أنّ الرقمَ صحيحٌ
+      //    فيَعُدّ ويجمع، و٤٠٤ لا يفرّق بين طلبٍ لغيره وطلبٍ لا وجود له.
+      throw notFound("الطلب غير موجود");
     }
     const r = wf.getRequest(req.params.id);
     if (!r) throw notFound("الطلب غير موجود");

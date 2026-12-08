@@ -51,7 +51,7 @@
     return null;
   }
 
-  function build(row) {
+  function build(row, spec) {
     // لونُ الأيقونة يُقرأ من الأصل قبل الاستنساخ: المستنسَخُ خارج الصفحة
     // فلا تُحسب أنماطُه، ويخرج السهمُ والأيقونةُ بلا لون.
     var src = row.querySelector("svg");
@@ -59,18 +59,18 @@
     try { col = src ? (getComputedStyle(src).color || "") : ""; } catch (e) { col = ""; }
 
     var card = row.cloneNode(true);
-    card.id = ID;
+    card.id = spec.id;
     var svg = card.querySelector("svg");
     if (svg && svg.parentNode) {
       var holder = svg.parentNode;
-      holder.innerHTML = ICON;
+      holder.innerHTML = spec.icon;
       var neu = holder.querySelector("svg");
       if (neu && col) neu.style.color = col;
     }
     var block = card.children[1];
     if (block && block.children.length) {
-      if (block.children[0]) block.children[0].textContent = "المهام والجدول";
-      if (block.children[1]) block.children[1].textContent = "المهامّ والجدول الأسبوعي";
+      if (block.children[0]) block.children[0].textContent = spec.title;
+      if (block.children[1]) block.children[1].textContent = spec.sub;
     }
     card.style.cursor = "pointer";
     // المرحلةُ الملتقِطة: الحزمةُ تلتقط النقراتِ من الجذر، فلو تُركت تصعد
@@ -78,10 +78,19 @@
     card.addEventListener("click", function (e) {
       e.preventDefault();
       e.stopPropagation();
-      openSchedule();
+      spec.open();
     }, true);
     return card;
   }
+
+  // ⚠️ و«تدريبي وتقييمي» نزل إلى هنا من شريط التبويبات: السقفُ ستّةُ
+  //    تبويباتٍ، و«مهامي» يُفتح كلَّ يومٍ والتدريبُ مرّةً في الموسم. فالشاشةُ
+  //    باقيةٌ كما هي (tab=learn) ويبقى طريقُها بطاقةً هنا.
+  var LEARN_ID = "sq-learn-entry";
+  var LEARN_ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"'
+    + ' stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"'
+    + ' width="20" height="20"><path d="M12 3 2 8l10 5 10-5-10-5Z"/>'
+    + '<path d="M6 10.5V17c0 1.5 2.7 3 6 3s6-1.5 6-3v-6.5"/></svg>';
   // ══ الفتحُ داخل التطبيق لا في صفحةٍ أخرى ════════════════════════════
   // ⚠️ كان الضغطُ يُغادر إلى /schedule، فيختفي شريطُ التبويبات ويبدو
   //    كأنّه موقعٌ خارجيّ. والصفحةُ لا يمكن أن تُرسَم داخل شجرة React
@@ -286,6 +295,19 @@
   // يستعمله لـ«اضغط رجوع مرّةً أخرى للخروج».
   window.addEventListener("popstate", function () { closeSchedule(); });
 
+  // فتحٌ من خارج هذا الملفّ (شريطُ التبويبات وقائمةُ الإشعارات في الحزمة):
+  // ينتظر قشرةَ التطبيق ليُقاس عليها، كما يفعل الفتحُ من إشعار.
+  window.SQ_openSchedule = function (tab, extra) {
+    var tries = 0;
+    (function again() {
+      if (document.getElementById(OV) || findNav() || ++tries > 30) {
+        openSchedule(tab || "", extra || "");
+        return;
+      }
+      setTimeout(again, 200);
+    })();
+  };
+
   // ══ أين تُدرَج البطاقتان ═════════════════════════════════════════════
   // ⚠️ في «حسابي» وحدَها. ونصُّ المرساة «بطاقتي المهنية» يظهر أيضًا **داخل**
   //    شاشة البطاقة نفسِها، فكان المدخلُ يُستنسَخ هناك من رأس الشاشة لا من
@@ -311,10 +333,33 @@
   var pending = false;
   function place() {
     if (!onAccount()) return;
-    if (document.getElementById(ID)) return;
-    var row = findRow();
-    if (!row) return;
-    try { row.parentElement.insertBefore(build(row), row); } catch (e) { /* لا يُكسر شيء */ }
+    var row = null;
+    if (!document.getElementById(ID)) {
+      row = findRow();
+      if (row) {
+        try {
+          row.parentElement.insertBefore(build(row, {
+            id: ID, icon: ICON, title: "المهام والجدول",
+            sub: "المهامّ والجدول الأسبوعي",
+            open: function () { window.SQ_openSchedule(); },
+          }), row);
+        } catch (e) { /* لا يُكسر شيء */ }
+      }
+    }
+    if (!document.getElementById(LEARN_ID)) {
+      row = row || findRow();
+      if (!row) return;
+      try {
+        row.parentElement.insertBefore(build(row, {
+          id: LEARN_ID, icon: LEARN_ICON, title: "تدريبي وتقييمي",
+          sub: "الدورات والاختبارات وتقييم الأداء",
+          open: function () {
+            try { window.SQ_navFn && window.SQ_navFn({ name: "tab", tab: "learn" }); }
+            catch (e) { /* الشاشةُ باقيةٌ في الحزمة ولو تعذّر النداء */ }
+          },
+        }), row);
+      } catch (e) { /* لا يُكسر شيء */ }
+    }
   }
   function schedule() {
     if (pending) return;

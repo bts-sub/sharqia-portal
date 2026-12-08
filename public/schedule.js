@@ -106,9 +106,14 @@ function riyadhToOdoo(day, hhmm) {
   return d.toISOString().slice(0, 19).replace("T", " ");
 }
 const toDate = (s) => (s ? new Date(String(s).replace(" ", "T") + "Z") : null);
+// ⚠️ والمنطقةُ الزمنيّةُ مذكورةٌ صريحةً: بلا ذكرها يُنسَّق الوقتُ بمنطقة
+//    الجهاز، فجهازٌ على توقيتٍ آخرَ (مسافرٌ أو جهازٌ لم يُضبط) يقرأ اجتماعَ
+//    العاشرةِ تاسعةً — والقيمةُ نفسُها تُحسب هنا بالرياض في مواضعَ أخرى،
+//    فيختلف الرقمانِ في الشاشة الواحدة.
 const AR_DATE = new Intl.DateTimeFormat("ar-SA-u-nu-latn-ca-gregory",
-  { weekday: "short", day: "numeric", month: "short" });
-const AR_TIME = new Intl.DateTimeFormat("ar-SA-u-nu-latn", { hour: "2-digit", minute: "2-digit" });
+  { timeZone: "Asia/Riyadh", weekday: "short", day: "numeric", month: "short" });
+const AR_TIME = new Intl.DateTimeFormat("ar-SA-u-nu-latn",
+  { timeZone: "Asia/Riyadh", hour: "2-digit", minute: "2-digit" });
 const fmtDay = (s) => (toDate(s) ? AR_DATE.format(toDate(s)) : "—");
 const fmtTime = (s) => (toDate(s) ? AR_TIME.format(toDate(s)) : "—");
 
@@ -484,7 +489,13 @@ function drawPage() {
   const body = el("div", {});
   setKids(host,
     el("div", { class: "row", style: "margin:10px 0 6px;gap:10px" },
-      el("button", { class: "back", onclick: () => closePage() }, "›"),
+      // سهمُ الرجوع نفسُه الذي في رؤوس شاشات التطبيق (lucide chevron-right)
+      // لا رمزًا نصيًّا يختلف شكلُه بالخطّ.
+      el("button", { class: "back", "aria-label": "رجوع",
+        html: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor"'
+          + ' stroke-width="2" stroke-linecap="round" stroke-linejoin="round"'
+          + ' width="20" height="20"><path d="m9 18 6-6-6-6"/></svg>',
+        onclick: () => closePage() }),
       el("h3", { class: "grow", style: "margin:0;font-size:16px" }, cur.title)),
     body);
   cur.render(body, closePage);
