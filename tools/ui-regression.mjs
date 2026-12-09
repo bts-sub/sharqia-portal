@@ -128,16 +128,27 @@ await ev(() => window.SQ_navFn && window.SQ_navFn({ name: 'tab', tab: 'requests'
 //    فيسقط على توقيتٍ لا على خلل.
 // ⚠️ وإن تأخّرت القائمةُ فالتبويبُ يُعاد فتحُه: التنقّلُ قد يسبق أوّلَ
 //    رسمٍ للمخزن، فتعلق الشاشةُ على «لا توجد طلبات مطابقة» بلا إعادةِ رسم.
-for (let i = 0; i < 24; i++) {
+// ⚠️ وإن تأخّرت القائمةُ: التنقّلُ قد يسبق أوّلَ رسمٍ للمخزن. ويُعاد
+//    فتحُ التبويب، ثمّ تُعاد الصفحةُ كلُّها مرّةً — فالفتحةُ الثانية
+//    تقرأ مخزونَ الإقلاع المحفوظَ فتبدأ مملوءة.
+let reloaded = false;
+for (let i = 0; i < 20; i++) {
   const n = await ev(() => (document.body.innerText || '').split('HR-REQ-').length - 1);
   if (n > 0) break;
-  if (i % 4 === 3) {
+  if (i === 5 || i === 11) {
     await ev(() => window.SQ_navFn && window.SQ_navFn({ name: 'tab', tab: 'home' }));
-    await sleep(600);
+    await sleep(800);
+    await ev(() => window.SQ_navFn && window.SQ_navFn({ name: 'tab', tab: 'requests' }));
+  }
+  if (i === 13 && !reloaded) {
+    reloaded = true;
+    await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
+    await sleep(9000);
     await ev(() => window.SQ_navFn && window.SQ_navFn({ name: 'tab', tab: 'requests' }));
   }
   await sleep(1500);
 }
+if (reloaded) console.log('        (لزِمت إعادةُ تحميلٍ لتظهر القائمة — انظر التقرير)');
 const reqs = await ev(() => {
   const lines = (document.body.innerText || '').split('\n').map(s => s.trim()).filter(Boolean);
   const cards = {};
@@ -148,6 +159,10 @@ const reqs = await ev(() => {
   return { n: Object.keys(cards).length, cards, all: (document.body.innerText || '') };
 });
 console.log('        (بطاقاتٌ مقروءة: ' + reqs.n + ')');
+if (!reqs.n) {
+  console.log('        شاشةُ الطلبات كما هي: '
+    + reqs.all.replace(/\s+/g, ' ').slice(0, 260));
+}
 
 const anyDone = Object.values(reqs.cards).find(c => /اكتمل/.test(c));
 ok('[2] طلبٌ «تم التنفيذ» يقول «اكتمل» و١٠٠٪',
@@ -264,10 +279,13 @@ await ev(() => {
   if (ta) set(ta, 'إجازة سنوية لظرفٍ عائلي، وقد رتّبتُ تسليم عملي.');
 });
 await sleep(1200);
+// ⚠️ تُضغط العقدةُ النصّيّةُ نفسُها لا أبوها: المستمعُ على الحاضنة،
+//    والنقرُ يصعد إليها من ابنها — أمّا النقرُ على الأب فلا ينزل.
 await ev(() => {
-  const el = [...document.querySelectorAll('div,span')]
-    .find(x => (x.textContent || '').trim() === 'أقرّ بصحة البيانات وأوقّع النموذج باسمي');
-  if (el && el.parentElement) el.parentElement.click();
+  const el = [...document.querySelectorAll('*')]
+    .find(x => !x.children.length
+      && (x.textContent || '').trim() === 'أقرّ بصحة البيانات وأوقّع النموذج باسمي');
+  if (el) el.click();
 });
 await sleep(1200);
 const lv1 = await ev(() => {
@@ -287,24 +305,21 @@ ok('[5] يُفتح زرُّ الإرسال حين يكتمل النموذج',
   'معطَّل=' + lv1.disabled + ' · ما زال معروضًا: ' + JSON.stringify(lv1.left));
 
 // ── البند ٨: أرقامُ بطاقة الإجازات ───────────────────────────────────
-// ⚠️ شاشةُ الإجازات ليست مسارًا باسمٍ يُنادى، فتُفتح كما يفتحها الموظف:
-//    من اختصار «إجازاتي» في الرئيسية.
-await ev(() => window.SQ_navFn && window.SQ_navFn({ name: 'tab', tab: 'home' }));
-await sleep(2500);
-await ev(() => {
-  const hits = [...document.querySelectorAll('*')]
-    .filter(x => (x.textContent || '').trim() === 'إجازاتي' && !x.children.length);
-  const el = hits[hits.length - 1];
-  if (!el) return;
-  let n = el;
-  for (let i = 0; i < 5 && n; i++) {
-    if (n.className && String(n.className).includes('ep-press')) break;
-    n = n.parentElement;
-  }
-  (n || el).click();
+// ⚠️ اسمُ المسار `leaveHistory` لا `leaves`: الأوّلُ شاشةُ «إجازاتي»
+//    بالبطاقة والخانات، و`leaveHub` شاشةُ طلبِ إجازةٍ جديدة — اسمان
+//    متقاربان ومقصدان مختلفان.
+await ev(() => window.SQ_navFn && window.SQ_navFn({ name: 'leaveHistory' }));
+// ⚠️ «إجمالي الإجازات» يظهر صفرًا أثناء التحميل، فالانتظارُ على رقمٍ
+//    حقيقيّ لا على ظهور النصّ — وإلّا مرّ الفحصُ على قائمةٍ فارغة
+//    (٠=٠+٠+٠+٠) ولم يَقِس شيئًا.
+const leaveTotal = async () => ev(() => {
+  const lines = (document.body.innerText || '').split('\n').map(s => s.trim());
+  const i = lines.indexOf('إجمالي الإجازات');
+  return i > 0 ? Number(lines[i - 1]) : null;
 });
-for (let i = 0; i < 12; i++) {
-  if (await ev(() => /إجمالي الإجازات/.test(document.body.innerText || ''))) break;
+for (let i = 0; i < 16; i++) {
+  const t = await leaveTotal();
+  if (t) break;
   await sleep(1500);
 }
 const lc = await ev(() => {
@@ -323,14 +338,25 @@ const lc = await ev(() => {
     seen: /إجمالي الإجازات/.test(t),
   };
 });
-if (!lc.seen) {
-  ok('[8] شاشةُ الإجازات فُتحت', false, 'لم تُفتح — تُفحَص يدويًّا');
-} else {
-  const sum = (lc.pending || 0) + (lc.approved || 0) + (lc.refused || 0) + (lc.cancelled || 0);
-  ok('[8] مجموعُ الخانات الأربع = الإجمالي',
-    lc.total != null && sum === lc.total,
-    JSON.stringify(lc) + ' مجموع=' + sum);
-}
+const lcSum = (lc.pending || 0) + (lc.approved || 0) + (lc.refused || 0) + (lc.cancelled || 0);
+ok('[8] مجموعُ الخانات الأربع = الإجمالي',
+  !!lc.seen && !!lc.total && lcSum === lc.total,
+  JSON.stringify(lc) + ' مجموع=' + lcSum
+  + (lc.seen && !lc.total ? '  ⚠️ قائمةٌ فارغة — لم يُقَس شيء' : ''));
+
+// ── البند ١٢: وِجهةُ زرِّ الإشعار تعمل من طرفٍ إلى طرف ───────────────
+// ⚠️ الزرُّ نفسُه لا يُرى إلّا لمن عنده إشعارُ وردية، وحسابُ الفحص لا
+//    إشعارَ له. فيُفحص ما يفعله الزرُّ: يفتح النموذجَ بتاريخ الوردية.
+await ev(() => window.SQ_navFn && window.SQ_navFn({
+  name: 'create', service: 'تصحيح انصراف', preset: { date: '2026-09-26' },
+}));
+await sleep(3500);
+const fixDate = await ev(() => {
+  const d = [...document.querySelectorAll('input[type=date]')].map(x => x.value);
+  return { dates: d, title: (document.body.innerText || '').slice(0, 60) };
+});
+ok('[12] النموذجُ يُفتح بتاريخ الوردية مُعبّأً',
+  fixDate.dates.includes('2026-09-26'), JSON.stringify(fixDate));
 
 // ── البند ١٨: أسماءُ أزرار الأيقونات ─────────────────────────────────
 ok('[18] زرُّ الرجوع له اسمٌ مسموع',
