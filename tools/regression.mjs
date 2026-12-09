@@ -1,0 +1,209 @@
+// ===========================================================================
+// tools/regression.mjs — حارسُ التصليحات: يسقط إن عاد شيءٌ منها.
+//
+// ⚠️ لماذا هذا الملفُّ موجود: تصليحاتُ ٣.١٢٤–٣.١٢٦ ضاعت كلُّها مرّةً
+//    واحدة، لا بخطأٍ في الكود بل لأنّ ملفًّا متعقَّبًا أُعيد إلى نسخةٍ
+//    أقدم — ولم يشتكِ شيء. والنسخةُ في package.json ظلّت تقول إنّ
+//    التصليحات موجودة، لأنّ فرعًا آخرَ استعمل الرقمَ نفسَه.
+//
+//    فالحارسُ يقرأ **الأثرَ** لا الرقم: لكلِّ تصليحٍ علامةٌ في الحزمة أو
+//    في المصدر، وغيابُها سقوط. وهذا هو الفحصُ الذي كان سيكشف الضياع
+//    يومَ وقع.
+//
+// التشغيل:  node tools/regression.mjs [جذر-المشروع]
+// الخروج:   0 إن مرّ الكلّ، 1 إن سقط شيء.
+// ===========================================================================
+import fs from 'node:fs';
+import path from 'node:path';
+
+const ROOT = process.argv[2] || process.cwd();
+const read = (p) => {
+  try { return fs.readFileSync(path.join(ROOT, p), 'utf8'); }
+  catch { return null; }
+};
+
+const BUNDLE = read('public/index.html');
+const SERVER = read('src/server.js');
+const ACTIONS = read('src/odooActions.js');
+const HOME = read('src/routes/home.js');
+const USERS = read('src/routes/users.js');
+const WIPE = read('public/sq-wipe.js');
+const SCHED = read('public/schedule.js');
+
+const results = [];
+/**
+ * @param {string} id   رقمُ البند أو اسمُه كما في تقرير المالك
+ * @param {string} what ما يضمنه هذا الفحص بالعربية
+ * @param {Array<[string, boolean]>} conds كلُّ شرطٍ واسمُه
+ */
+function check(id, what, conds) {
+  const failed = conds.filter(([, okk]) => !okk).map(([n]) => n);
+  results.push({ id, what, ok: failed.length === 0, failed });
+}
+const has = (src, needle) => !!src && src.includes(needle);
+const countOf = (src, needle) => (src ? src.split(needle).length - 1 : 0);
+
+// ── الملفّات نفسُها موجودة ────────────────────────────────────────────
+check('files', 'الملفّاتُ التي يقوم عليها كلُّ ما بعدها موجودة', [
+  ['public/index.html', !!BUNDLE],
+  ['src/server.js', !!SERVER],
+  ['src/odooActions.js', !!ACTIONS],
+  ['src/routes/home.js موجودٌ ومُتعقَّب', !!HOME],
+  ['public/nav-url.js', !!read('public/nav-url.js')],
+  ['public/sq-wipe.js', !!WIPE],
+]);
+
+// ── الإرجاع: ما ضاع مرّةً لا يضيع صامتًا ──────────────────────────────
+// ⚠️ هذه الأربعةُ هي بعينها ما سقط: الملفّان الجديدان نجَوَا لأنّهما غيرُ
+//    متعقَّبَين، وسطورُ تركيبهما في server.js (وهو متعقَّب) ذهبت — فبقي
+//    home.js بلا app.use و nav-url.js بلا <script>.
+check('restore', 'إقلاعُ ٣.١٢٦.٠ مُركَّبٌ لا موجودٌ فقط', [
+  ['server.js يُركّب homeRoutes', has(SERVER, 'homeRoutes')],
+  ['server.js يحقن nav-url.js', has(SERVER, '/nav-url.js')],
+  ['server.js يحقن schedule-entry.js', has(SERVER, '/schedule-entry.js')],
+  ['server.js يحقن sq-wipe.js', has(SERVER, '/sq-wipe.js')],
+  ['server.js يحقن عمودَ سطح المكتب', has(SERVER, 'sq-wide')],
+  ['الحزمةُ تُقلع بـ/api/home', has(BUNDLE, '/api/home')],
+  ['home.js يَقسم الردَّ أقسامًا معزولة', has(HOME, 'part(')],
+]);
+
+// ── البند ١: بياناتُ حسابٍ لا تبقى بعده ───────────────────────────────
+check('1', 'الخروجُ وتبديلُ الحساب يمسحان كلَّ ما لحسابٍ على الجهاز', [
+  ['sq-wipe.js يُعرّف window.Sq9wipe', has(WIPE, 'window.Sq9wipe')],
+  ['يمسح مخزونَ الإقلاع sq.boot.', has(WIPE, 'sq.boot.')],
+  ['يمسح المسوّدات sq-draft-', has(WIPE, 'sq-draft-')],
+  ['يمسح sq_nav', has(WIPE, 'sq_nav')],
+  ['يجمع المفاتيحَ قبل الحذف (لا حذفٌ أثناء المرور)', has(WIPE, 'keys.push')],
+  ['الخروجُ في الحزمة ينادي Sq9wipe', has(BUNDLE, 'window.Sq9wipe?window.Sq9wipe()')],
+  ['الدخولُ ينادي Sq9wipe باسم الداخل', has(BUNDLE, 'window.Sq9wipe(S&&(S.login||S.id))')],
+  ['مخزونُ الإقلاع لا يحفظ قائمةَ المستخدمين', has(BUNDLE, '{users:[]}')],
+  ['الكتابةُ تمسح مخزونَ أيِّ حسابٍ آخر', has(BUNDLE, 'x9.indexOf("sq.boot.")===0&&x9!==kk9')],
+]);
+
+// ── البند ٢: الحالةُ النهائيّة ────────────────────────────────────────
+check('2', 'الطلبُ المنتهي ١٠٠٪ ولا «لدى» له', [
+  ['البطاقة: النهائيُّ مئةٌ دائمًا',
+    has(BUNDLE, 'Sq9F=e.status==="done"||e.status==="rejected"||e.status==="cancelled"')],
+  ['التفاصيل: النهائيُّ مئةٌ دائمًا',
+    has(BUNDLE, 'g=(s.status==="done"||s.status==="rejected"||s.status==="cancelled")?100')],
+  ['المرفوضُ يسمّي مرحلتَه', has(BUNDLE, 'رُفض في مرحلة: ')],
+  ['المنتهي يقول «اكتمل»', has(BUNDLE, '"اكتمل"')],
+  ['لا «لدى» على منتهٍ', !has(BUNDLE, '["لدى: ",Ut[i]||"—"]')],
+  ['شارةُ «موافقة المرافقين» موجودة (لا تسقط إلى «مسودة»)',
+    has(BUNDLE, 'companions:{ar:"بانتظار موافقة المرافقين"')],
+  ['شارةُ مدير الموارد البشرية موجودة', has(BUNDLE, 'hrm:{ar:"بانتظار مدير الموارد البشرية"')],
+  ['شارةُ إقرار الموظف موجودة', has(BUNDLE, 'employee:{ar:"بانتظار إقرارك"')],
+]);
+
+// ── البند ٣: تكرارُ إشعار الوردية ─────────────────────────────────────
+check('3', 'إشعارُ الوردية المفتوحة واحدٌ للوردية الواحدة', [
+  ['الحارسُ يسأل القاعدةَ لا الذاكرةَ وحدَها', has(ACTIONS, 'openShiftAlreadySent')],
+  ['المفتاحُ: العنوانُ + المستخدمُ + وقتُ الحضور', has(ACTIONS, 'OPEN_SHIFT_TITLE')],
+  ['يُسأل بـsearch_count قبل الكتابة',
+    has(ACTIONS, '"sharqia.portal.notification", "search_count"')],
+  ['تعذُّرُ السؤال يمنع الكتابة لا يسمح بها',
+    has(ACTIONS, 'إشعارٌ ناقصٌ أهونُ من ثمانمئةِ مكرَّر')],
+]);
+
+// ── البند ٤: عدّادُ الإشعارات ─────────────────────────────────────────
+check('4', 'عدّادُ الإشعارات مصدرُه الـAPI وحدَه', [
+  ['الدورةُ الدوريّةُ تستبدل لا تدمج',
+    has(BUNDLE, 'notifs:n9,announcements:An7q.slice(),replace:!0')],
+  ['لم يبقَ دمجٌ في الدورة',
+    !has(BUNDLE, 'notifs:n9,announcements:An7q.slice(),replace:!1')],
+]);
+
+// ── البند ٦: التمرير ──────────────────────────────────────────────────
+check('6', 'كلُّ تنقّلٍ يبدأ من أعلى الشاشة', [
+  ['في دالّة التنقّل', has(BUNDLE, 'try{window.scrollTo(0,0)}catch(e9){}};window.SQ_navFn=G;')],
+  ['وفي أثرِ تغيُّر الشاشة', countOf(BUNDLE, 'window.scrollTo(0,0)') >= 2],
+]);
+
+// ── البند ٩: الجمعُ العربيّ ───────────────────────────────────────────
+check('9', 'الجمعُ بقواعد العربية لا بإلصاق الرقم', [
+  ['Intl.PluralRules("ar")', has(BUNDLE, 'new Intl.PluralRules("ar")')],
+  ['له بديلٌ إن تعذّر', has(BUNDLE, 'x9>=3&&x9<=10')],
+  ['مستعمَلٌ في عدّ الخدمات', has(BUNDLE, 'Sq9plu(v.count,"خدمة","خدمتان","خدمات")')],
+]);
+
+// ── البند ١٠: اسمُ موديل أودو ─────────────────────────────────────────
+check('10', 'لا اسمَ موديلٍ من أودو في شاشة الموظف', [
+  ['«hr.leave.type» ليست في الحزمة', !has(BUNDLE, 'hr.leave.type')],
+]);
+
+// ── البند ١٣: نجمةُ التفضيل ───────────────────────────────────────────
+check('13', 'نجمةُ التفضيل في نتائج البحث كما في شاشة الفئة', [
+  ['نتيجةُ البحث تحمل fav', has(BUNDLE, 'count:0,fav:Gx(n9)')],
+  ['ولا تُبنى بـfav:null', !has(BUNDLE, 'desc:v9.ar,count:0,fav:null')],
+]);
+
+// ── البند ١٤: بحثٌ بلا نتيجة ──────────────────────────────────────────
+check('14', 'البحثُ بلا نتيجةٍ يقول ذلك', [
+  ['رسالةُ «لا توجد خدمة مطابقة»', has(BUNDLE, 'لا توجد خدمة مطابقة لبحثك.')],
+  ['ومعها اقتراحٌ عمليّ', has(BUNDLE, 'جرّب كلمةً أعمّ')],
+]);
+
+// ── البند ١٥: قائمةُ المستخدمين ───────────────────────────────────────
+check('15', 'قائمةُ المستخدمين لمن يملكها وحدَه', [
+  ['المسارُ محروسٌ بالدور', has(USERS, 'requireRole("admin", "hr")')],
+  ['و/api/home لا يطلبها لغيرهما', has(HOME, '["admin", "hr"].includes(role)')],
+]);
+
+// ── البند ١٦: CSP ─────────────────────────────────────────────────────
+check('16', 'سكربتُ كلاودفلير مسموحٌ فلا يُسجَّل خطأً في كلِّ فتحة', [
+  ['في script-src', has(SERVER, 'https://static.cloudflareinsights.com')],
+  ['وفي connect-src',
+    /"connect-src":\s*\[[^\]]*static\.cloudflareinsights\.com/.test(SERVER || '')],
+]);
+
+// ── البند ١٧: تاريخُ استحقاقٍ مضى ─────────────────────────────────────
+check('17', 'المهمّةُ لا تُنشأ بموعدٍ مضى', [
+  ['الخادمُ يمنعه بتوقيت الرياض', has(ACTIONS, 'riyadhDay(deadline) < riyadhDay()')],
+  ['والحقلُ عليه min', has(SCHED, 'min: todayISO()')],
+  ['والشاشةُ تفحص القيمةَ لا المُنتقي وحدَه', has(SCHED, 'due.value < todayISO()')],
+]);
+
+// ── البند ١٨: ترويسةُ الأذون ──────────────────────────────────────────
+check('18', 'Permissions-Policy تُغلق ما لا يُستعمل', [
+  ['الترويسةُ تُرسَل', has(SERVER, 'Permissions-Policy')],
+  ['الكاميرا من المصدر نفسِه', has(SERVER, 'camera=(self)')],
+  ['الموقعُ من المصدر نفسِه', has(SERVER, 'geolocation=(self)')],
+  ['الميكروفونُ مغلق', has(SERVER, 'microphone=()')],
+]);
+
+// ── طلباتُ المالك المكتوبةُ بكلماته ───────────────────────────────────
+check('cancel', 'صاحبُ الطلب يُلغيه قبل أن تبدأ الاعتمادات', [
+  ['الشرطُ على الملكيّة لا على الدور', has(BUNDLE, 'Sq9own=!!(N.id&&s.empId&&String(s.empId)===String(N.id))')],
+  ['والمرحلةُ الأولى وغيرُ مغلق', has(BUNDLE, 'h=Sq9own&&s.stageIndex===0')],
+  ['ولم يبقَ الشرطُ القديم', !has(BUNDLE, 'h=["submitted","manager"].includes(s.status)')],
+  ['والخادمُ يقبل المالك', has(ACTIONS, 'يُلغي الطلبَ صاحبُه أو الموارد البشرية')],
+]);
+
+check('email', 'بابٌ لتغيير البريد والجوّال من حيث يُقرآن', [
+  ['زرٌّ في «بيانات العمل»', has(BUNDLE, 'طلب تغيير البريد أو الجوال')],
+  ['وزرٌّ في «البيانات الشخصية»', has(BUNDLE, 'children:"طلب تحديث البيانات"})]})')],
+  ['وخدمةُ تحديث البريد قائمة', has(BUNDLE, 'تحديث البريد الإلكتروني')],
+]);
+
+check('iban', 'الآيبانُ لا يمرّ على المدير المباشر — ومكتوبٌ أنّه كذلك', [
+  ['السطرُ الصريحُ في الشاشة', has(BUNDLE, 'ولا يمرّ على المدير المباشر')],
+  ['ومسارُ البيانات الشخصية بلا مدير',
+    has(BUNDLE, 'personal:{flow:["hr","done"]')],
+]);
+
+// ── التقرير ───────────────────────────────────────────────────────────
+let bad = 0;
+for (const r of results) {
+  if (r.ok) {
+    console.log(`PASS  [${r.id}]  ${r.what}`);
+  } else {
+    bad++;
+    console.log(`FAIL  [${r.id}]  ${r.what}`);
+    for (const f of r.failed) console.log(`        ✗ ${f}`);
+  }
+}
+console.log('');
+console.log(bad
+  ? `RESULT: ${results.length - bad}/${results.length} — ${bad} تصليحًا غائبًا أو عائدًا`
+  : `RESULT: ${results.length}/${results.length} — كلُّ التصليحات قائمة`);
+process.exit(bad ? 1 : 0);
