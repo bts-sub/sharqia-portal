@@ -332,7 +332,15 @@ if (fs.existsSync(frontendPath)) {
   // ولا بـ`min-width` من داخل السمة. فالقاعدةُ هنا بـ`!important` تغلب
   // السماتِ المضمّنة التي تكتبها الحزمة، ولا تحتاج قياسًا يصيب أو يخطئ:
   // على الشاشة الضيّقة **كلُّ حقلٍ سطرٌ كامل**.
+  // ⚠️ والمُحدِّدُ على البنية لا على نصِّ السمة المضمّنة: أوّلُ محاولةٍ
+  //    كانت `div[style*="1 1 150px"]` فلم تُطابق شيئًا — لأنّ غلافَ الحقل
+  //    `<label>` لا `<div>`، ولأنّ تسلسلَ السمات المضمّنة لا يُعتمد عليه.
+  //    والبنيةُ ثابتة: صفٌّ > عمودٌ مرن > label > input. و`:has()` مدعومٌ
+  //    في Safari منذ ١٥٫٤ وفي كروم منذ ١٠٥.
   const DATE_CSS = "<style id=\"sq-date-fit\">@media (max-width:520px){"
+    + "div:has(> div > label > input[type=\"date\"]){flex-wrap:wrap!important}"
+    + "div:has(> label > input[type=\"date\"]){"
+    + "flex:1 1 100%!important;min-width:0!important;width:100%!important}"
     + "div[style*=\"1 1 150px\"]{flex:1 1 100%!important;min-width:0!important}"
     + "input[type=\"date\"],input[type=\"time\"],input[type=\"datetime-local\"]{"
     + "display:block!important;width:100%!important;min-width:0!important;"

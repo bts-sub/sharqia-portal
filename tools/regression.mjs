@@ -227,6 +227,7 @@ check('ios-dates', 'حقلُ التاريخ سطرٌ كاملٌ على الشا�
   //   يفرضه مُنتقيه. فالقاعدةُ بـ`!important` تغلب السماتِ المضمّنة.
   ['ورقةُ أنماطٍ تُحقَن للشاشة الضيّقة', has(SERVER, 'id=\\"sq-date-fit\\"')],
   ['كلُّ حقلٍ سطرٌ كامل', has(SERVER, 'flex:1 1 100%!important')],
+  ['والمُحدِّدُ على البنية لا على نصِّ السمة', has(SERVER, 'div:has(> label > input')],
   ['ومظهرُه الأصليُّ منزوع', has(SERVER, '-webkit-appearance:none!important')],
   ['ومُركَّبةٌ في سلسلة الحقن', has(SERVER, 'withDateFit(')],
   ['وفي صفحة الحاسبة كذلك', has(read('public/eos.html') || '', '-webkit-appearance:none')],
