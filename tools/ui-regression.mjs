@@ -126,9 +126,16 @@ await ev(() => window.SQ_navFn && window.SQ_navFn({ name: 'tab', tab: 'requests'
 // ⚠️ انتظارٌ بشرطٍ لا بمهلة: الإقلاعُ يملأ المخزنَ بعد الدخول بثوانٍ
 //    تتفاوت مع حِمل أودو، وفحصٌ مبكّرٌ يقرأ «لا توجد طلبات مطابقة»
 //    فيسقط على توقيتٍ لا على خلل.
-for (let i = 0; i < 20; i++) {
+// ⚠️ وإن تأخّرت القائمةُ فالتبويبُ يُعاد فتحُه: التنقّلُ قد يسبق أوّلَ
+//    رسمٍ للمخزن، فتعلق الشاشةُ على «لا توجد طلبات مطابقة» بلا إعادةِ رسم.
+for (let i = 0; i < 24; i++) {
   const n = await ev(() => (document.body.innerText || '').split('HR-REQ-').length - 1);
   if (n > 0) break;
+  if (i % 4 === 3) {
+    await ev(() => window.SQ_navFn && window.SQ_navFn({ name: 'tab', tab: 'home' }));
+    await sleep(600);
+    await ev(() => window.SQ_navFn && window.SQ_navFn({ name: 'tab', tab: 'requests' }));
+  }
   await sleep(1500);
 }
 const reqs = await ev(() => {
@@ -189,6 +196,145 @@ const searchStars = await ev(() => {
 });
 ok('[13] نتائجُ البحث تحمل نجمةَ التفضيل',
   searchStars.stars > 0, 'نجومٌ: ' + searchStars.stars);
+
+// ── البند ٥ + ١٨: نموذجُ الإجازة ─────────────────────────────────────
+await ev(() => window.SQ_navFn && window.SQ_navFn({ name: 'create', service: 'إجازة سنوية' }));
+await sleep(3500);
+const lv0 = await ev(() => {
+  const txt = document.body.innerText || '';
+  const btn = [...document.querySelectorAll('button')]
+    .find(b => /إرسال الطلب/.test(b.textContent || ''));
+  return {
+    txt,
+    submitDisabled: !!(btn && btn.disabled),
+    hasHint: /أكمِل ما عليه علامةٌ حمراءُ أعلاه/.test(txt),
+    errFrom: /حدّد تاريخَ بداية الإجازة/.test(txt),
+    errDesc: /اكتب سببَ الإجازة/.test(txt),
+    errSign: /أشّر على إقرار التوقيع/.test(txt),
+    genericAck: /أقرّ بصحة البيانات المُدخلة/.test(txt),
+    signAck: /أقرّ بصحة البيانات وأوقّع النموذج باسمي/.test(txt),
+    days: /عدد الأيام/.test(txt),
+    bal: /الرصيد المتاح|الرصيد/.test(txt),
+    required: document.querySelectorAll('input[type=date][required]').length,
+  };
+});
+ok('[5] الإرسالُ معطَّلٌ والنموذجُ ناقص', lv0.submitDisabled);
+ok('[5] وسببُ التعطيل مكتوب', lv0.hasHint);
+ok('[5] خطأٌ تحت تاريخ البداية', lv0.errFrom);
+ok('[5] خطأٌ تحت سبب الإجازة', lv0.errDesc);
+ok('[5] خطأٌ تحت إقرار التوقيع', lv0.errSign);
+// ⚠️ بطاقتا «عدد الأيام» و«الرصيد» لا تظهران إلّا بعد التاريخين — وهو
+//    الصواب. فتُفحصان بعد الملء، لا على نموذجٍ فارغ.
+ok('[5] required على حقول التاريخ', lv0.required >= 2, 'عددُها: ' + lv0.required);
+ok('[18] «أقرّ» واحدٌ في نموذج الإجازة',
+  lv0.signAck && !lv0.genericAck,
+  'توقيع=' + lv0.signAck + ' عامّ=' + lv0.genericAck);
+
+// رقمُ اتصالٍ خاطئ ← خطأٌ تحته، وصحيحٌ ← يختفي
+const setVal = (sel, v) => {
+  const el = document.querySelector(sel);
+  if (!el) return false;
+  const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value');
+  d.set.call(el, v);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  return true;
+};
+await page.evaluate(`(${setVal.toString()})('input[type=tel]', '0512')`);
+await sleep(900);
+ok('[5] رقمُ اتصالٍ ناقصٌ يُردّ تحت الحقل',
+  await ev(() => /عشرةُ أرقامٍ تبدأ بـ05/.test(document.body.innerText || '')));
+await page.evaluate(`(${setVal.toString()})('input[type=tel]', '0512345678')`);
+await sleep(900);
+ok('[5] والخطأُ يختفي فورَ تصحيحه (تحقّقٌ فوريّ)',
+  await ev(() => !/عشرةُ أرقامٍ تبدأ بـ05/.test(document.body.innerText || '')));
+
+// ملءُ النموذج ← يُفتح زرُّ الإرسال
+await ev(() => {
+  const set = (el, v) => {
+    const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value');
+    d.set.call(el, v);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const ds = [...document.querySelectorAll('input[type=date]')];
+  const t = new Date(Date.now() + 20 * 864e5).toISOString().slice(0, 10);
+  const t2 = new Date(Date.now() + 23 * 864e5).toISOString().slice(0, 10);
+  if (ds[0]) set(ds[0], t);
+  if (ds[1]) set(ds[1], t2);
+  const ta = document.querySelector('textarea');
+  if (ta) set(ta, 'إجازة سنوية لظرفٍ عائلي، وقد رتّبتُ تسليم عملي.');
+});
+await sleep(1200);
+await ev(() => {
+  const el = [...document.querySelectorAll('div,span')]
+    .find(x => (x.textContent || '').trim() === 'أقرّ بصحة البيانات وأوقّع النموذج باسمي');
+  if (el && el.parentElement) el.parentElement.click();
+});
+await sleep(1200);
+const lv1 = await ev(() => {
+  const txt = document.body.innerText || '';
+  const btn = [...document.querySelectorAll('button')]
+    .find(b => /إرسال الطلب/.test(b.textContent || ''));
+  const left = ['حدّد تاريخَ بداية الإجازة', 'حدّد تاريخَ نهاية الإجازة',
+    'تاريخُ النهاية يسبق', 'اكتب سببَ الإجازة', 'عشرةُ أرقامٍ تبدأ بـ05',
+    'أشّر على إقرار التوقيع', 'لم يُحدَّد نوعُ الإجازة']
+    .filter(m => txt.includes(m));
+  return { disabled: !!(btn && btn.disabled), days: /عدد الأيام/.test(txt),
+    bal: /الرصيد/.test(txt), hint: /أكمِل ما عليه علامةٌ حمراءُ أعلاه/.test(txt), left };
+});
+ok('[5] عددُ الأيام والرصيد يظهران بعد التاريخين', lv1.days && lv1.bal);
+ok('[5] يُفتح زرُّ الإرسال حين يكتمل النموذج',
+  !lv1.disabled && !lv1.hint,
+  'معطَّل=' + lv1.disabled + ' · ما زال معروضًا: ' + JSON.stringify(lv1.left));
+
+// ── البند ٨: أرقامُ بطاقة الإجازات ───────────────────────────────────
+// ⚠️ شاشةُ الإجازات ليست مسارًا باسمٍ يُنادى، فتُفتح كما يفتحها الموظف:
+//    من اختصار «إجازاتي» في الرئيسية.
+await ev(() => window.SQ_navFn && window.SQ_navFn({ name: 'tab', tab: 'home' }));
+await sleep(2500);
+await ev(() => {
+  const hits = [...document.querySelectorAll('*')]
+    .filter(x => (x.textContent || '').trim() === 'إجازاتي' && !x.children.length);
+  const el = hits[hits.length - 1];
+  if (!el) return;
+  let n = el;
+  for (let i = 0; i < 5 && n; i++) {
+    if (n.className && String(n.className).includes('ep-press')) break;
+    n = n.parentElement;
+  }
+  (n || el).click();
+});
+for (let i = 0; i < 12; i++) {
+  if (await ev(() => /إجمالي الإجازات/.test(document.body.innerText || ''))) break;
+  await sleep(1500);
+}
+const lc = await ev(() => {
+  const t = (document.body.innerText || '');
+  const grab = (label) => {
+    const lines = t.split('\n').map(s => s.trim());
+    const i = lines.indexOf(label);
+    return i > 0 ? Number(lines[i - 1]) : null;
+  };
+  return {
+    total: grab('إجمالي الإجازات'),
+    pending: grab('قيد الانتظار'),
+    approved: grab('معتمدة'),
+    refused: grab('مرفوضة'),
+    cancelled: grab('ملغاة'),
+    seen: /إجمالي الإجازات/.test(t),
+  };
+});
+if (!lc.seen) {
+  ok('[8] شاشةُ الإجازات فُتحت', false, 'لم تُفتح — تُفحَص يدويًّا');
+} else {
+  const sum = (lc.pending || 0) + (lc.approved || 0) + (lc.refused || 0) + (lc.cancelled || 0);
+  ok('[8] مجموعُ الخانات الأربع = الإجمالي',
+    lc.total != null && sum === lc.total,
+    JSON.stringify(lc) + ' مجموع=' + sum);
+}
+
+// ── البند ١٨: أسماءُ أزرار الأيقونات ─────────────────────────────────
+ok('[18] زرُّ الرجوع له اسمٌ مسموع',
+  await ev(() => !!document.querySelector('button[aria-label="رجوع"]')));
 
 // ── البند ١: الخروجُ يمسح كلَّ ما لحساب ──────────────────────────────
 await ev(() => {
