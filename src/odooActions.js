@@ -427,6 +427,104 @@ function maskConfidential(out, viewerEmpKey) {
 }
 
 
+// ---------------------------------------------------------------------------
+// البلاغُ السريّ: إلى واحدٍ لا إلى بابٍ مفتوح
+//
+// ⚠️ كان البلاغُ السريُّ يمضي في مسار «الشكاوى» (hr → done)، فيقع في صندوق
+//   وارِدِ **كلِّ** من يحمل دور الموارد البشرية أو المالية أو التقنية
+//   أو الإدارة. والهويةُ محجوبةٌ نعم (maskConfidential)، لكنّ البلاغَ نفسَه
+//   مقروءٌ للجميع — ومن شكا من زميلٍ في الموارد البشرية شكا إليه.
+//   فصار له مُستقبِلٌ واحد، ويصله بالبريد أيضًا فلا ينتظر فتحَ التطبيق.
+//
+// ⚠️ ومن هو: يُقرأ من `ir.config_parameter` بالمفتاح
+//   `sharqia_portal.confidential_to` — قيمتُه تسجيلُ دخولٍ أو بريد. وإن لم
+//   يُضبط فمديرُ الموارد البشرية النشط (دور `hrm`). ولا يُكتب اسمٌ في
+//   الكود: من يستقبل البلاغاتِ قرارُ إدارةٍ يتبدّل، وكتابتُه هنا تجعل
+//   تبديلَه نشرًا.
+// ---------------------------------------------------------------------------
+const CONF_PARAM = "sharqia_portal.confidential_to";
+let CONF_TO = { at: 0, val: null };
+
+/** @returns {Promise<{puId:number, empId:number, email:string, name:string}|null>} */
+async function confidentialRecipient() {
+  if (CONF_TO.val && Date.now() - CONF_TO.at < 600000) return CONF_TO.val;
+  let val = null;
+  try {
+    const want = String(await odoo.execKw("ir.config_parameter", "get_param",
+      [CONF_PARAM]) || "").trim();
+    const PU = "sharqia.portal.user";
+    let rows = [];
+    if (want) {
+      rows = await odoo.searchRead(PU,
+        [["login", "=ilike", want], ["status", "=", "active"]],
+        ["id", "login", "name", "employee_id"], { limit: 1 });
+    }
+    if (!rows.length) {
+      rows = await odoo.searchRead(PU,
+        [["role", "=", "hrm"], ["status", "=", "active"]],
+        ["id", "login", "name", "employee_id"], { limit: 1 });
+    }
+    if (rows.length) {
+      const pu = rows[0];
+      const empId = Array.isArray(pu.employee_id) ? pu.employee_id[0] : 0;
+      let email = want.includes("@") && !rows.length ? want : "";
+      if (!email && empId) {
+        const [emp] = await odoo.searchRead("hr.employee", [["id", "=", empId]],
+          ["work_email"], { limit: 1 });
+        email = String(emp?.work_email || "").trim();
+      }
+      if (!email && String(pu.login || "").includes("@")) email = pu.login;
+      val = { puId: pu.id, empId, email, name: pu.name || pu.login || "" };
+    } else if (want.includes("@")) {
+      val = { puId: 0, empId: 0, email: want, name: want };
+    }
+  } catch (e) {
+    console.warn("⚠️ تعذّر تحديد مُستقبِل البلاغ السري:", e.message);
+    return CONF_TO.val;     // آخرُ معروفٍ أفضلُ من لا شيء
+  }
+  CONF_TO = { at: Date.now(), val };
+  return val;
+}
+
+/** هل صاحبُ الجلسة هو مُستقبِلُ البلاغات السريّة؟ */
+async function isConfidentialReader(user) {
+  const to = await confidentialRecipient();
+  if (!to) return false;
+  const empId = toEmpId(user?.odooEmployeeId);
+  if (to.empId && empId && to.empId === empId) return true;
+  const login = String(user?.login || "").toLowerCase();
+  return !!login && login === String(to.email || "").toLowerCase();
+}
+
+/**
+ * يُبلَّغ المُستقبِلُ وحدَه: إشعارٌ في التطبيق وبريدٌ من أودو.
+ * ⚠️ ولا يُكتب في البريد اسمُ المُبلِّغ ولا رقمُه الوظيفي: البلاغُ سريٌّ،
+ *   والبريدُ يمرّ بخوادمَ وصناديقَ لا نضمنها. فيه رقمُ الطلب ومكانُه
+ *   في التطبيق، ومن أراد التفاصيلَ فتحها هناك.
+ */
+async function notifyConfidential(reqId, reqName, service) {
+  const to = await confidentialRecipient();
+  if (!to) { console.warn("⚠️ بلاغٌ سريٌّ بلا مُستقبِلٍ مضبوط:", reqName); return; }
+  const title = "بلاغ سري جديد";
+  const body = `وصل بلاغٌ سريٌّ جديد — ${service || "بلاغ"} رقم ${reqName}. `
+    + "افتحه من «الطلبات» في التطبيق. والهويةُ محجوبةٌ في العرض، "
+    + "ولا يصل هذا البلاغُ أحدًا غيرَك.";
+  if (to.puId) {
+    await odoo.create("sharqia.portal.notification", {
+      portal_user_id: to.puId, ntype: "system", title, body,
+    }).catch((e) => console.warn("⚠️ تعذّر إشعارُ مُستقبِل البلاغ:", e.message));
+  }
+  if (to.email) {
+    await odoo.create("mail.mail", {
+      subject: `[بوابة الموظفين] ${title} — ${reqName}`,
+      email_to: to.email,
+      body_html: `<p dir="rtl">${body}</p>`,
+      auto_delete: false,
+    }).then((mid) => odoo.execKw("mail.mail", "send", [[mid]]))
+      .catch((e) => console.warn("⚠️ تعذّر بريدُ البلاغ السري:", e.message));
+  }
+}
+
 
 // روابط مستندات الطلبات — تُحسَب هنا لا في المتصفّح.
 //
@@ -1284,6 +1382,10 @@ export async function canReadRequest(user, rec) {
     ? rec.employee_id[0] : toEmpId(rec?.employee_id);
 
   if (empId && owner && owner === empId) return true;                 // ١
+  // ⚠️ والبلاغُ السريُّ لا يقرؤه إلّا صاحبُه ومُستقبِلُه — ولو كان
+  //   القارئُ من الموارد البشرية. وهذا **قبل** READ_ALL_ROLES عمدًا:
+  //   ذلك البابُ هو الذي كان يفتحه لكلِّ من يحمل الدور.
+  if (rec?.confidential) return await isConfidentialReader(user);
   const comp = Array.isArray(rec?.companion_ids) ? rec.companion_ids : [];
   if (empId && comp.includes(empId)) return true;                     // ٢
   if (READ_ALL_ROLES.includes(role)) return true;                     // ٣
@@ -3422,6 +3524,11 @@ const actions = {
 
         const recs = await odoo.searchRead("sharqia.portal.request", [["id", "=", id]],
           ["name", "state", "category", "service", "title"], { limit: 1 });
+        // ⚠️ بلا await: البلاغُ أُنشئ، وتعذُّرُ البريدِ أو الإشعارِ لا
+        //   يُسقط الطلبَ على المُبلِّغ ولا يُبقيه ينتظر خادمَ بريد.
+        if (payload.confidential)
+          notifyConfidential(id, recs[0]?.name || String(id), payload.service)
+            .catch((e) => console.warn("⚠️ تعذّر تبليغُ البلاغ السري:", e.message));
         return { odooId: id, ...recs[0] };
       },
       async () => ({ odooId: Math.floor(Math.random() * 9000) + 1000, name: "HR-REQ-DEMO", state: "submitted" }),
@@ -3467,6 +3574,10 @@ const actions = {
       } else if (["hr", "finance", "it", "admin"].includes(role)) {
         roleDomain = [["state", "not in", CLOSED_STATES],
           ["state", "!=", "employee"]];
+        // ⚠️ والبلاغاتُ السريّةُ تُستثنى من وارِد حَمَلةِ الأدوار كلِّهم
+        //   إلّا مُستقبِلَها — وإلّا شكا الموظفُ من زميلٍ فوصلت شكواه إليه.
+        if (!(await isConfidentialReader(ctx?.user)))
+          roleDomain.push(["confidential", "=", false]);
       }
       // ⚠️ ومديرُ القسم صاحبِ المرحلة يراها في صندوقه ولو لم يحمل دورَها:
       // مديرُ قسم التقنية تُعتمد عنده مراحل التقنية، ومديرُ المالية مراحلُها.
