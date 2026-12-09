@@ -324,6 +324,9 @@ if (fs.existsSync(frontendPath)) {
   // الجوّالَ ولا اللوحيَّ بشيء. وهذا توسيعٌ لا إعادةُ تصميم: الجداولُ
   // تتنفّس، وترتيبُ العناصر كما هو.
   const WIDE_CSS = "<style id=\"sq-wide\">@media (min-width:1024px){"
+    + "div[style*=\"max-width: 440px\"]{max-width:860px!important}}</style>";
+  const withWide = (src) => src.includes("id=\"sq-wide\"") ? src
+    : src.replace("</head>", `${WIDE_CSS}</head>`);
 
   // ⚠️ حقلُ التاريخ على آيفون: تقريرُ المالك قال إنّ «تاريخ النهاية» يركب
   // على «تاريخ البداية» ويخرج عن الشاشة — بعد إصلاحين قِيسا سليمَين في
@@ -349,9 +352,6 @@ if (fs.existsSync(frontendPath)) {
     + "}</style>";
   const withDateFit = (src) => src.includes("id=\"sq-date-fit\"") ? src
     : src.replace("</head>", `${DATE_CSS}</head>`);
-    + "div[style*=\"max-width: 440px\"]{max-width:860px!important}}</style>";
-  const withWide = (src) => src.includes("id=\"sq-wide\"") ? src
-    : src.replace("</head>", `${WIDE_CSS}</head>`);
 
 
   // ⚠️ مسحُ بيانات الحساب السابق من الجهاز — يُحقَن كأخويه. والحزمةُ لا
