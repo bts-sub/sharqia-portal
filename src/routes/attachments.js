@@ -3,6 +3,7 @@ import { Router } from "express";
 import { requireAuth } from "../middleware/auth.js";
 import { runAction } from "../odooActions.js";
 import { badRequest } from "../lib/errors.js";
+import * as odoo from "../lib/odooClient.js";
 
 const router = Router();
 router.use(requireAuth);
@@ -32,6 +33,35 @@ router.get("/attachments/:id", async (req, res, next) => {
       `inline; filename*=UTF-8''${encodeURIComponent(data.name || "attachment")}`);
     res.setHeader("Content-Length", buf.length);
     res.setHeader("Cache-Control", "private, max-age=300");
+    res.send(buf);
+  } catch (e) { next(e); }
+});
+
+
+// ⚠️ غلافُ التعميم رابطٌ لا محتوى: كان يُرسَل `data:` داخل ردِّ الإقلاع،
+//   فتعميمٌ واحدٌ بغلافٍ وزنُه ٣٥٢ كيلوبايت — من أصل ٦٢١ للردِّ كلِّه.
+//   ويُخزَّن بعدها في localStorage فيصير مخزونُ الإقلاع نصفَ ميغابايت.
+//   والصورُ الإضافيّةُ كانت روابطَ أصلًا لهذا السبب نفسِه (image_ids)،
+//   وبقي الغلافُ وحدَه محتوًى — فلُحق بأخواته.
+// والكاشُ هنا أطول: الغلافُ لا يتبدّل بعد النشر، والرابطُ يحمل معرّفَ
+// التعميم فتبديلُه يبدّل الرابط.
+router.get("/announcements/:id/image", async (req, res, next) => {
+  try {
+    const id = Number(req.params.id);
+    if (!id) throw badRequest("معرّف التعميم غير صحيح");
+    const [rec] = await odoo.searchRead("sharqia.portal.announcement",
+      [["id", "=", id]], ["image"], { limit: 1 });
+    const b64 = rec?.image;
+    if (!b64) { res.status(404).end(); return; }
+    const buf = Buffer.from(b64, "base64");
+    // النوعُ من البايتات لا بالتخمين: أودو يخزّن ما رُفع كما هو.
+    const head = buf.subarray(0, 4).toString("hex");
+    const mime = head.startsWith("89504e47") ? "image/png"
+      : head.startsWith("ffd8ff") ? "image/jpeg"
+        : head.startsWith("47494638") ? "image/gif" : "image/jpeg";
+    res.setHeader("Content-Type", mime);
+    res.setHeader("Content-Length", buf.length);
+    res.setHeader("Cache-Control", "private, max-age=86400");
     res.send(buf);
   } catch (e) { next(e); }
 });

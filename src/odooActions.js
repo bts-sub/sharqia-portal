@@ -619,8 +619,13 @@ function mapRequestRecord(rec) {
     const clean = stripBlobs(extra[k]);
     if (clean) extra[k] = clean; else delete extra[k];
   }
+  // ⚠️ و`extra_json` لا يخرج مع القائمة: هو النصُّ الخامُّ لما صار كائنًا
+  //   في `extra` أعلاه — نسخةٌ ثانيةٌ من الشيء نفسِه. وفي قائمةِ خمسين
+  //   طلبًا كان وزنُه ١٦١ كيلوبايت من أصل ٢١٦ للطلبات كلِّها. والحزمةُ
+  //   تقرؤه بديلًا عند غياب `extra` وحدَه، و`extra` حاضرٌ دائمًا.
+  const { extra_json: _rawExtra, ...bare } = rec;
   return {
-    ...rec,
+    ...bare,
     description: stripBlobs(rec.description),
     empId: emp ? "E" + emp[0] : "",
     empName: emp ? emp[1] : "",
@@ -4281,7 +4286,9 @@ const actions = {
               body: text,
               bodyHtml: r.body_html || "",
               summary: r.summary || text.slice(0, 140),
-              image: imgDataUri(r.image),
+              // ⚠️ رابطٌ لا محتوى — انظر /api/announcements/:id/image. و`image` من
+              //   أودو حقلٌ ثنائيّ، فيُطلب بـ`fields` ثمّ يُقاس حضورُه فقط.
+              image: r.image ? `/api/announcements/${r.id}/image` : "",
               // الصور الإضافية كروابط لا كمحتوى: ألبوم من عشر صور داخل رد
               // قائمة التعاميم يعني عشرات الميغابايت عند كل فتح للرئيسية
               images: (Array.isArray(r.image_ids) ? r.image_ids : [])
