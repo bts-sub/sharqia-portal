@@ -4064,17 +4064,37 @@ const actions = {
             ...(ctx?.silent ? { sharqia_silent: true } : {}),
           },
         };
+        // ⚠️ تُقرأ الحالةُ بعد كلِّ محاولة: `action_cancel` في أودو بلا
+        //    `return`، فيردّ ٢٠٠ بجسمٍ لا `result` فيه، فيرمي العميلُ
+        //    «لم يصل ردٌّ مقروء» — والإلغاءُ قد تمّ. فالحكمُ للسجلّ لا
+        //    للردّ: إن صار `cancelled` فقد نجح مهما قال الردّ.
+        const cancelled = async () => {
+          try {
+            const [r] = await odoo.searchRead("sharqia.portal.request",
+              [["id", "=", id]], ["state"], { limit: 1 });
+            return r?.state === "cancelled";
+          } catch { return false; }
+        };
         try {
           await odoo.execKw("sharqia.portal.request", "action_cancel", [[id]],
             { ...kw, note: reason });
         } catch (e) {
+          if (await cancelled()) {
+            console.warn("↷ الإلغاء تمّ رغم ردٍّ غير مقروء:", rec.name, e.message);
+            return { ok: true, odooId: id, name: rec.name, state: "cancelled" };
+          }
           // ⚠️ أدونٌ أقدم من 19.0.1.217.0 لا يأخذ سببًا: الإلغاءُ يمضي بلا
           //    سببٍ مسجَّلٍ أهونُ من طلبٍ لا يُلغى أصلًا — ونافذةُ بناء
           //    أودو.sh تمتدّ دقائقَ بعد نشر البوابة.
           if (!/unexpected keyword|note|positional argument/i.test(e.message || ""))
             throw e;
           console.warn("↷ إلغاءٌ بلا سببٍ مسجَّل (أدونٌ قديم):", e.message);
-          await odoo.execKw("sharqia.portal.request", "action_cancel", [[id]], kw);
+          try {
+            await odoo.execKw("sharqia.portal.request", "action_cancel", [[id]], kw);
+          } catch (e2) {
+            if (!(await cancelled())) throw e2;
+            console.warn("↷ الإلغاء تمّ رغم ردٍّ غير مقروء:", rec.name, e2.message);
+          }
         }
         const [after] = await odoo.searchRead("sharqia.portal.request",
           [["id", "=", id]], ["name", "state"], { limit: 1 });
