@@ -1253,7 +1253,7 @@ function meetingCard(m, refresh) {
     el("div", { class: "row", style: "margin-top:10px" },
       m.mode === "online" && m.link
         ? el("a", { class: "btn pri", href: m.link, target: "_blank",
-          rel: "noopener" }, "ادخل الاجتماع")
+          rel: "noopener" }, "انضم للاجتماع")
         : null,
       pending && !host ? el("button", { class: "btn pri", onclick: async () => {
         try { await api.respond(m.id, true); toast("قبلتَ الدعوة"); refresh(); }
@@ -1284,7 +1284,7 @@ function openMeeting(m, refresh) {
       m.mode === "online" && m.link
         ? el("a", { class: "btn pri", style: "margin-top:8px;display:block;"
           + "text-align:center", href: m.link, target: "_blank",
-          rel: "noopener" }, "ادخل الاجتماع")
+          rel: "noopener" }, "انضم للاجتماع")
         : null,
       el("label", {}, `الحضور (${(m.attendees || []).length})`),
       el("div", {}, ...((m.attendees || []).length

@@ -1846,6 +1846,47 @@ function walkDetails(node, label, visit, depth = 0) {
   visit(String(label || ""), String(node));
 }
 
+
+// ---------------------------------------------------------------------------
+// نموذجُ الإجازة: الفحصُ نفسُه في الخادم
+//
+// ⚠️ لماذا يُعاد هنا وقد فُحص في الشاشة: الشاشةُ تُحسِّن التجربة، ولا
+//   تحرس شيئًا. من فتح أدوات المتصفّح — أو تطبيقًا قديمًا لم يُحدَّث —
+//   يُرسل ما شاء. فكلُّ قاعدةٍ تُعرَض للموظف تُطبَّق هنا ثانيةً، وبالنصِّ
+//   نفسِه ليعرف أنّهما قاعدةٌ واحدة لا قاعدتان.
+//
+// ⚠️ ورقمُ الاتصال: عشرةُ أرقامٍ تبدأ بـ05، **أو** رقمٌ دوليٌّ يبدأ بـ+.
+//   الحقلُ «رقم الاتصال أثناء الإجازة»، ومن يسافر يترك رقمَ بلدٍ آخر —
+//   ومنعُه يمنع إجازةً لا رقمًا خاطئًا. والفارغُ مقبول: الحقلُ اختياريّ.
+// ---------------------------------------------------------------------------
+const LEAVE_TEL_LOCAL = /^05[0-9]{8}$/;
+const LEAVE_TEL_INTL = /^\+[0-9]{9,}$/;
+
+function assertLeaveShape(params) {
+  if (String(params?.category || "") !== "leave") return;
+  const src = (params?.extra && typeof params.extra === "object") ? params.extra : params;
+  const bad = [];
+
+  const type = String(src.leaveType || params?.leaveType || "").trim();
+  if (!type) bad.push("لم يُحدَّد نوعُ الإجازة.");
+
+  const from = String(src.from || params?.from || "").trim();
+  const to = String(src.to || params?.to || "").trim();
+  if (!from || !to) bad.push("حدّد تاريخَي بداية الإجازة ونهايتها.");
+  // ⚠️ المقارنةُ نصّيّةٌ لا بـDate: الصيغةُ YYYY-MM-DD تترتّب كما تترتّب
+  //   التواريخ، وبناءُ Date من نصٍّ ناقصٍ يُخرج Invalid Date فيمرّ الشرط.
+  else if (/^\d{4}-\d{2}-\d{2}$/.test(from) && /^\d{4}-\d{2}-\d{2}$/.test(to)
+    && to < from) bad.push("تاريخُ النهاية يسبق تاريخَ البداية.");
+
+  const desc = String(params?.desc || params?.description || "").trim();
+  if (!desc) bad.push("اكتب سببَ الإجازة.");
+
+  const tel = String(src.contact || "").trim();
+  if (tel && !LEAVE_TEL_LOCAL.test(tel) && !LEAVE_TEL_INTL.test(tel))
+    bad.push("رقمُ الاتصال أثناء الإجازة: عشرةُ أرقامٍ تبدأ بـ05، أو رقمٌ دوليٌّ يبدأ بـ+.");
+
+  if (bad.length) throw new Error(bad.join(" · "));
+}
 function assertContactShapes(params) {
   const bad = [];
   walkDetails(params?.extra ?? {}, "", (key, val) => {
@@ -3421,6 +3462,7 @@ const actions = {
         assertGeneralHasBody(params);
         assertTextLimits(params);
         assertContactShapes(params);
+        assertLeaveShape(params);
         await assertLeaveSigned(params, ctx);
         await assertAttendanceFixQuota(params, owner, ctx);
         await assertNoLeaveOverlap(params, owner);
