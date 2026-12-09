@@ -222,7 +222,7 @@ const lv0 = await ev(() => {
   return {
     txt,
     submitDisabled: !!(btn && btn.disabled),
-    hasHint: /أكمِل ما عليه علامةٌ حمراءُ أعلاه/.test(txt),
+    hasHint: /بقي: /.test(txt),
     errFrom: /حدّد تاريخَ بداية الإجازة/.test(txt),
     errDesc: /اكتب سببَ الإجازة/.test(txt),
     errSign: /أشّر على إقرار التوقيع/.test(txt),
@@ -231,13 +231,34 @@ const lv0 = await ev(() => {
     days: /عدد الأيام/.test(txt),
     bal: /الرصيد المتاح|الرصيد/.test(txt),
     required: document.querySelectorAll('input[type=date][required]').length,
+    title: (document.querySelector('input[readonly]') || {}).value || '',
+    tasksTab: /\bمهامي\b/.test(txt),
   };
 });
 ok('[5] الإرسالُ معطَّلٌ والنموذجُ ناقص', lv0.submitDisabled);
-ok('[5] وسببُ التعطيل مكتوب', lv0.hasHint);
-ok('[5] خطأٌ تحت تاريخ البداية', lv0.errFrom);
-ok('[5] خطأٌ تحت سبب الإجازة', lv0.errDesc);
-ok('[5] خطأٌ تحت إقرار التوقيع', lv0.errSign);
+ok('[5] وما بقي مُسمًّى عند الزرّ', lv0.hasHint);
+// ⚠️ والعكسُ هو المطلوب الآن: لا حُمرةَ على نموذجٍ لم يُلمَس. الحقولُ
+//    عليها نجمةٌ أصلًا، والإنذارُ قبل الكتابة عقوبةٌ بلا ذنب.
+ok('[طلب] لا خطأَ أحمرُ قبل لمس أيِّ حقل',
+  !lv0.errFrom && !lv0.errDesc && !lv0.errSign,
+  'بداية=' + lv0.errFrom + ' سبب=' + lv0.errDesc + ' توقيع=' + lv0.errSign);
+ok('[طلب] عنوانُ الطلب مكتوبٌ لا فارغ',
+  /إجازة سنوية/.test(lv0.title), 'العنوان: ' + JSON.stringify(lv0.title));
+ok('[تبويبات] «مهامي» ليست في الشريط السفليّ', !lv0.tasksTab);
+
+// لمسُ حقلٍ يُظهر خطأه — والنهايةُ قبل البداية تُقال فورًا
+await ev(() => {
+  const set = (el, v) => {
+    const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), 'value');
+    d.set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  const ds = [...document.querySelectorAll('input[type=date]')];
+  if (ds[0]) set(ds[0], new Date(Date.now() + 20 * 864e5).toISOString().slice(0, 10));
+  if (ds[1]) set(ds[1], new Date(Date.now() + 10 * 864e5).toISOString().slice(0, 10));
+});
+await sleep(1200);
+ok('[طلب] الخطأُ يظهر بعد لمس حقله (النهاية قبل البداية)',
+  await ev(() => /تاريخُ النهاية يسبق تاريخَ البداية/.test(document.body.innerText || '')));
 // ⚠️ بطاقتا «عدد الأيام» و«الرصيد» لا تظهران إلّا بعد التاريخين — وهو
 //    الصواب. فتُفحصان بعد الملء، لا على نموذجٍ فارغ.
 ok('[5] required على حقول التاريخ', lv0.required >= 2, 'عددُها: ' + lv0.required);
