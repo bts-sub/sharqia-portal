@@ -45,6 +45,7 @@ import salesRoutes from "./routes/sales.js";
 import warehouseRoutes from "./routes/warehouse.js";
 import scheduleRoutes from "./routes/schedule.js";
 import homeRoutes from "./routes/home.js";
+import { requireAuth } from "./middleware/auth.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
@@ -334,6 +335,11 @@ if (fs.existsSync(frontendPath)) {
   const withWipe = (src) => src.includes("/sq-wipe.js") ? src
     : src.replace("</body>",
       `<script src="/sq-wipe.js?v=${config.version}" defer></script></body>`);
+
+  // مدخلُ حاسبة نهاية الخدمة — يُحقَن كإخوته، فيبقى ولو أُعيد بناءُ الحزمة.
+  const withEos = (src) => src.includes("/eos-entry.js") ? src
+    : src.replace("</body>",
+      `<script src="/eos-entry.js?v=${config.version}" defer></script></body>`);
   // ⚠️ وأرقامُ الكاشِ اليدويّة تتبع النسخةَ أيضًا. كانت `?v=2` ثابتةً بيدٍ
   // في وسم كلِّ سكربت، فتعديلُ `push.js` أو `i18n.js` لا يبلغ الأجهزةَ حتى
   // يُبدَّل الرقمُ معه — ونسيانُه لا يشتكي، يبقى الموظفُ على السكربت القديم
@@ -341,8 +347,8 @@ if (fs.existsSync(frontendPath)) {
   const bust = (src) => src.replace(
     /(src="\/(?:viewer|chpw|push|live|i18n)\.js)\?v=[^"]*"/g,
     `$1?v=${config.version}"`);
-  const indexHtml = withWipe(withWide(
-    withNavUrl(withSchedule(bust(stamp(fs.readFileSync(frontendPath, "utf8")))))));
+  const indexHtml = withEos(withWipe(withWide(
+    withNavUrl(withSchedule(bust(stamp(fs.readFileSync(frontendPath, "utf8"))))))));
   const swSource = stamp(fs.readFileSync(path.join(publicDir, "sw.js"), "utf8"));
   console.log(`📦 نسخة التطبيق المنشورة: ${config.version}`);
 
@@ -388,6 +394,19 @@ if (fs.existsSync(frontendPath)) {
   // يفتحها من لا حساب له — أو من تعطّل جهازُه فلا يستطيع فتح التطبيق
   // أصلًا، وهي الحالُ التي فُتحت لأجلها.
   const supportHtml = path.join(publicDir, "support.html");
+
+  // ⚠️ حاسبةُ نهاية الخدمة صفحةٌ مستقلّةٌ بمصدرٍ مقروء (eos.html + eos.js)،
+  // تُفتح طبقةً داخل التطبيق لا بالانتقال إليها. ومسارُها هنا **قبل**
+  // التقاط الواجهة لكلِّ المسارات، وإلّا عرض التطبيقُ نفسَه مكانَها.
+  // ⚠️ وهي محروسةٌ بالجلسة: تقرأ تاريخَ التعيين من /api/employee/me،
+  // والحسابُ كلُّه في المتصفّح — لا يُرسَل أجرٌ ولا يُحفَظ.
+  const eosHtml = path.join(publicDir, "eos.html");
+  if (fs.existsSync(eosHtml)) {
+    app.get("/eos", requireAuth, (req, res) => {
+      res.set("Cache-Control", "no-cache");
+      res.sendFile(eosHtml);
+    });
+  }
   if (fs.existsSync(supportHtml)) {
     const sendSupport = (req, res) => {
       res.set("Cache-Control", "no-cache");

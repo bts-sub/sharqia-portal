@@ -17,7 +17,7 @@ COPY . .
 #   تصليحاتُ ٣.١٢٤–٣.١٢٦ ضاعت كلُّها لأنّ ملفًّا متعقَّبًا أُعيد إلى نسخةٍ
 #   أقدم — ولم يشتكِ شيءٌ، وبقي رقمُ النسخة يقول إنّها موجودة. فمن اليوم:
 #   صورةٌ لا تحمل التصليحاتِ لا تُبنى أصلًا.
-RUN node tools/regression.mjs
+RUN node tools/regression.mjs && node tools/eos-check.mjs
 
 # مجلد البيانات (users/requests/notifs) يجب أن يكون volume دائمًا
 RUN mkdir -p /app/data && chown -R node:node /app

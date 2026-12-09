@@ -1,6 +1,6 @@
 {
   "name": "sharqia-employee-portal-backend",
-  "version": "3.158.0",
+  "version": "3.159.0",
   "description": "Backend حقيقي لبوابة موظفي بيت العباءة الشرقية — تكامل Odoo 19 + مصادقة محلية",
   "type": "module",
   "main": "src/server.js",
@@ -10,7 +10,8 @@
     "seed": "node bin/users-cli.js seed",
     "users": "node bin/users-cli.js",
     "check": "node --check src/server.js",
-    "regression": "node tools/regression.mjs"
+    "regression": "node tools/regression.mjs",
+    "eos": "node tools/eos-check.mjs"
   },
   "engines": {
     "node": ">=18"

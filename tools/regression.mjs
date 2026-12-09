@@ -177,9 +177,8 @@ check('cancel-odoo', 'الإلغاءُ يبلغ أودو أو لا يقع', [
 ]);
 
 check('form2', 'التاريخان لا يفيضان، والمسوّدةُ تُرى، والعددُ لا يكذب', [
-  ['صفُّ التاريخين يلتفّ ولا يفيض', has(BUNDLE, 'display:"flex",gap:10,flexWrap:"wrap"')],
-  ['ولكلٍّ حدٌّ أدنى يسع مُنتقيَ التاريخ',
-    countOf(BUNDLE, 'flex:"1 1 150px",minWidth:150') === 2],
+  // (التفافُ الصفوف وحدُّها الأدنى صارا في عقد [two-col]، وقد عمّا كلَّ
+  //  صفٍّ ذي حقلين لا التواريخَ وحدَها)
   ['بطاقةُ المركز تقول وصفَها لا عددًا لا يطابقها', has(BUNDLE, 'v.desc?r.jsx("div"')],
   ['والعددُ يبقى لبطاقة التصنيف وحدَها',
     has(BUNDLE, ':v.count>0?r.jsxs("div"')],
@@ -187,6 +186,43 @@ check('form2', 'التاريخان لا يفيضان، والمسوّدةُ تُ
   ['بزرٍّ يُكملها', has(BUNDLE, 'children:"أكمِل"')],
   ['وآخرَ يحذفها', has(BUNDLE, '"aria-label":"حذف المسوّدة"')],
   ['ومكتوبٌ أنّها لم تصل أحدًا', has(BUNDLE, 'ولم تصل أحدًا بعد')],
+]);
+
+check('minicard', 'الرئيسيةُ تعرض البطاقةَ نفسَها مصغَّرةً، والاسمُ مرّةً واحدة', [
+  ['مكوّنٌ مستقلٌّ للبطاقة المصغَّرة', has(BUNDLE, 'function SqMiniCard({go:e})')],
+  ['ويُستعمَل مكانَ الشريط القديم', has(BUNDLE, 'N.smartAtt?r.jsx(p1,{go:e}):r.jsx(SqMiniCard,{go:e})')],
+  ['فيه رمزُ الاستجابة', has(BUNDLE, 'd&&d.linkQr?r.jsx("div",{"aria-label":"رمز البطاقة"')],
+  ['وزرُّ المشاركة', has(BUNDLE, 'r.jsx("button",{onClick:sh9,style:btn9,children:"مشاركة"})')],
+  ['وزرُّ حفظ جهة الاتصال', has(BUNDLE, 'children:"حفظ جهة اتصال"')],
+  ['والحرفُ الأوّلُ من اسمه هو', has(BUNDLE, 'ini9=String(nm9).trim().charAt(0)||"؟"')],
+  ['والشريطُ العلويُّ «مرحبًا بك» بلا اسمٍ ولا مسمًّى',
+    has(BUNDLE, 'textOverflow:"ellipsis"},children:"مرحبًا بك"})')],
+  ['ولا يُكرَّر الاسمُ في رأس الرئيسية',
+    !has(BUNDLE, 'children:N.shortName||N.name}),r.jsx("div",{style:{fontSize:12,color:t.onBrandMut')],
+]);
+
+check('eos', 'حاسبةُ مكافأة نهاية الخدمة — داخل التطبيق بلا طلبٍ ولا رابطٍ خارجيّ', [
+  ['الحاسبةُ صفحةٌ بمصدرٍ مقروء', !!read('public/eos.js') && !!read('public/eos.html')],
+  ['ومدخلُها طبقةٌ لا انتقال', !!read('public/eos-entry.js')],
+  ['والمسارُ محروسٌ بالجلسة', has(SERVER, 'app.get("/eos", requireAuth')],
+  ['والمدخلُ يُحقَن كإخوته', has(SERVER, '/eos-entry.js')],
+  ['وبطاقتُها أوّلَ «إنهاء الخدمة»', has(BUNDLE, 'children:"حاسبة مكافأة نهاية الخدمة"')],
+  ['تفتح الطبقةَ لا صفحةً أخرى', has(BUNDLE, 'window.SQ_openEos')],
+  ['ولا تحفظ شيئًا ولا ترسله',
+    !/localStorage|sessionStorage|method:\s*["']POST/.test(read('public/eos.js') || '')],
+  ['والمادةُ ٨٥ مطبَّقةٌ بحدودها', has(read('public/eos.js') || '', 'if (years < 10) return 2 / 3;')],
+  ['والمادةُ ٨٠ بلا مكافأة', has(read('public/eos.js') || '', 'if (reason === "art80") return 0;')],
+  ['والتنبيهُ أنّ الحساب تقديريّ',
+    has(read('public/eos.js') || '', 'والمبلغ النهائي تحدّده الموارد البشرية')],
+]);
+
+check('two-col', 'صفوفُ الحقلين لا تفيض على الشاشة الضيّقة', [
+  ['فجوةٌ واضحةٌ والتفافٌ عند الضيق',
+    countOf(BUNDLE, 'display:"flex",gap:12,flexWrap:"wrap"') >= 11],
+  ['ولكلِّ حقلٍ حدٌّ أدنى يسع مُنتقيَ التاريخ',
+    countOf(BUNDLE, 'flex:"1 1 150px",minWidth:150') >= 24],
+  ['ولم يبقَ صفٌّ بالفجوة القديمة بلا التفاف',
+    !has(BUNDLE, 'style:{display:"flex",gap:10},children:[r.jsx("div",{style:{flex:1},children:r.jsx(O,')],
 ]);
 
 // ── البند ٨: أرقامُ بطاقة الإجازات ────────────────────────────────────

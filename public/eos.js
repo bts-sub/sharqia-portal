@@ -1,0 +1,249 @@
+// ===========================================================================
+// eos.js — حاسبةُ مكافأة نهاية الخدمة (نظام العمل السعودي)
+//
+// ⚠️ تقديرٌ لا قرار: المبلغُ النهائيَّ تحدّده الموارد البشرية. وهذا مكتوبٌ
+//    في الشاشة لا في التعليق وحدَه.
+// ⚠️ ولا تُرسل شيئًا ولا تحفظ شيئًا: الأجرُ بيانٌ حسّاس. يُكتب، ويُحسب في
+//    المتصفّح، ويزول بإغلاق الشاشة. لا نداءَ كتابةٍ واحدًا في هذا الملفّ.
+// ===========================================================================
+(function () {
+  "use strict";
+
+  // ══ الحساب ═══════════════════════════════════════════════════════════
+  // يُصدَّر على window ليُفحص آليًّا بالأمثلة المعروفة (tools/eos-check.mjs).
+
+  /** فرقٌ تقويميٌّ بالسنوات والشهور والأيام — للعرض لا للحساب. */
+  function diffYMD(a, b) {
+    var y = b.getFullYear() - a.getFullYear();
+    var m = b.getMonth() - a.getMonth();
+    var d = b.getDate() - a.getDate();
+    if (d < 0) {
+      m -= 1;
+      d += new Date(b.getFullYear(), b.getMonth(), 0).getDate();
+    }
+    if (m < 0) { y -= 1; m += 12; }
+    return { y: y, m: m, d: d };
+  }
+
+  /**
+   * المادة ٨٤: نصفُ أجرِ شهرٍ عن كلِّ سنةٍ من الخمس الأُوَل، وأجرُ شهرٍ
+   * كاملٍ عمّا بعدها. وأجزاءُ السنة بنسبتها.
+   * ⚠️ والقسمةُ على ٣٦٥ لا على عددِ أيّامِ السنة الفعليّ: هكذا يُحسب في
+   *    النظام، وإقحامُ السنةِ الكبيسة يُخرج فروقًا لا يعرفها الموظف.
+   */
+  function article84(years, wage) {
+    var f5 = Math.min(years, 5) * 0.5 * wage;
+    var aft = Math.max(0, years - 5) * 1 * wage;
+    return { first5: f5, after5: aft, full: f5 + aft };
+  }
+
+  /**
+   * نسبةُ الاستحقاق حسب سبب انتهاء العلاقة.
+   * - resign  (المادة ٨٥): أقلُّ من سنتين لا شيء · ٢–٥ ثلثٌ · ٥–١٠ ثلثان
+   *   · عشرٌ فأكثر كاملة.
+   * - art80: لا مكافأة.
+   * - ما عداهما (انتهاءُ المدّة · إنهاءٌ من صاحب العمل · اتفاقُ الطرفين ·
+   *   قوّةٌ قاهرة · إنهاءُ العاملةِ بعد زواجٍ أو ولادة — المادة ٨٧): كاملة.
+   */
+  function entitlement(reason, years) {
+    if (reason === "art80") return 0;
+    if (reason === "resign") {
+      if (years < 2) return 0;
+      if (years < 5) return 1 / 3;
+      if (years < 10) return 2 / 3;
+      return 1;
+    }
+    return 1;
+  }
+
+  /** @returns {{days,years,ymd,first5,after5,full,rate,due}} */
+  function computeEos(fromISO, toISO, wage, reason) {
+    var a = new Date(fromISO + "T00:00:00");
+    var b = new Date(toISO + "T00:00:00");
+    var days = Math.max(0, Math.round((b - a) / 86400000));
+    var years = days / 365;
+    var w = Number(wage) || 0;
+    var art = article84(years, w);
+    var rate = entitlement(reason, years);
+    return {
+      days: days, years: years, ymd: diffYMD(a, b),
+      first5: art.first5, after5: art.after5, full: art.full,
+      rate: rate, due: art.full * rate,
+    };
+  }
+
+  window.SQ_EOS = { computeEos: computeEos, article84: article84, entitlement: entitlement };
+
+  // ══ الشاشة ═══════════════════════════════════════════════════════════
+  if (typeof document === "undefined" || !document.getElementById) return;
+  var root = document.getElementById("app");
+  if (!root) return;
+
+  var REASONS = [
+    ["expiry", "انتهاء مدّة العقد"],
+    ["employer", "إنهاء من صاحب العمل"],
+    ["resign", "استقالة"],
+    ["mutual", "اتفاق الطرفين"],
+    ["force", "قوّة قاهرة (المادة ٨٧)"],
+    ["art87w", "إنهاء العاملة للعقد خلال ٦ أشهرٍ من الزواج أو ٣ من الولادة"],
+    ["art80", "فسخٌ بموجب المادة ٨٠"],
+  ];
+
+  var money = function (n) {
+    try {
+      return new Intl.NumberFormat("ar-EG-u-nu-latn",
+        { maximumFractionDigits: 2 }).format(Math.round(n * 100) / 100);
+    } catch (e) { return String(Math.round(n * 100) / 100); }
+  };
+  var todayISO = function () {
+    var d = new Date();
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0")
+      + "-" + String(d.getDate()).padStart(2, "0");
+  };
+
+  function el(tag, attrs, children) {
+    var n = document.createElement(tag);
+    Object.keys(attrs || {}).forEach(function (k) {
+      if (k === "class") n.className = attrs[k];
+      else if (k.slice(0, 2) === "on") n.addEventListener(k.slice(2), attrs[k]);
+      else n.setAttribute(k, attrs[k]);
+    });
+    (children || []).forEach(function (c) {
+      if (c == null) return;
+      n.appendChild(typeof c === "string" ? document.createTextNode(c) : c);
+    });
+    return n;
+  }
+
+  var state = { from: "", to: todayISO(), wage: "", kind: "unlimited", reason: "expiry" };
+
+  function field(label, node, hint) {
+    return el("div", { class: "fld" }, [
+      el("label", {}, [label]), node,
+      hint ? el("div", { class: "hint" }, [hint]) : null,
+    ]);
+  }
+
+  var errBox = el("div", { class: "err", role: "alert" }, []);
+
+  function validate() {
+    var msgs = [];
+    if (!state.from) msgs.push("حدّد تاريخ بداية العمل.");
+    if (!state.to) msgs.push("حدّد تاريخ نهاية العمل.");
+    if (state.from && state.to && state.to <= state.from)
+      msgs.push("تاريخ النهاية يجب أن يكون بعد تاريخ البداية.");
+    var w = Number(state.wage);
+    if (!state.wage || !(w > 0)) msgs.push("اكتب الأجر الشهري الأخير — رقمًا أكبر من صفر.");
+    return msgs;
+  }
+
+  var out = el("div", {}, []);
+
+  function render() {
+    var msgs = validate();
+    errBox.textContent = msgs.join(" · ");
+    errBox.style.display = msgs.length ? "block" : "none";
+    out.textContent = "";
+    if (msgs.length) return;
+
+    var r = computeEos(state.from, state.to, Number(state.wage), state.reason);
+    var pct = Math.round(r.rate * 100);
+
+    out.appendChild(el("div", { class: "card big" }, [
+      el("div", { class: "lbl" }, ["المبلغ المستحق التقديري"]),
+      el("div", { class: "amt" }, [money(r.due) + " ريال"]),
+      el("div", { class: "sub" }, [
+        "مدّة الخدمة: " + r.ymd.y + " سنة و" + r.ymd.m + " شهرًا و" + r.ymd.d + " يومًا"
+        + " (" + money(r.days) + " يومًا)",
+      ]),
+    ]));
+
+    var rows = [
+      ["المكافأة الكاملة (المادة ٨٤)", money(r.full) + " ريال"],
+      ["أوّل خمس سنوات — نصفُ أجرٍ لكلِّ سنة", money(r.first5) + " ريال"],
+      ["ما بعد الخمس — أجرُ شهرٍ لكلِّ سنة", money(r.after5) + " ريال"],
+      ["جزءُ السنة محسوبٌ بنسبته", money(r.years) + " سنة (الأيام ÷ ٣٦٥)"],
+      ["نسبةُ الاستحقاق حسب السبب", pct + "%"],
+    ];
+    if (state.reason === "resign") {
+      rows.push(["قاعدةُ الاستقالة (المادة ٨٥)",
+        r.years < 2 ? "أقلّ من سنتين — لا مكافأة"
+          : r.years < 5 ? "من سنتين لأقلّ من خمس — الثلث"
+            : r.years < 10 ? "من خمسٍ لأقلّ من عشر — الثلثان" : "عشرٌ فأكثر — كاملة"]);
+    }
+    if (state.reason === "art80") rows.push(["المادة ٨٠", "فسخٌ بلا مكافأة"]);
+    if (state.reason === "force" || state.reason === "art87w")
+      rows.push(["المادة ٨٧", "مكافأةٌ كاملة"]);
+
+    var tbl = el("div", { class: "card" }, [el("div", { class: "ttl" }, ["تفصيل الحساب"])]);
+    rows.forEach(function (x) {
+      tbl.appendChild(el("div", { class: "row" }, [
+        el("span", { class: "k" }, [x[0]]), el("span", { class: "v" }, [x[1]]),
+      ]));
+    });
+    out.appendChild(tbl);
+    out.appendChild(el("div", { class: "note" }, [
+      "الحساب تقديري حسب نظام العمل، والمبلغ النهائي تحدّده الموارد البشرية.",
+    ]));
+  }
+
+  var fromI = el("input", { type: "date" });
+  var toI = el("input", { type: "date", value: state.to });
+  var wageI = el("input", { type: "number", min: "0", step: "0.01", inputmode: "decimal",
+    placeholder: "الأساسي + البدلات الثابتة" });
+  fromI.addEventListener("input", function () { state.from = fromI.value; render(); });
+  toI.addEventListener("input", function () { state.to = toI.value; render(); });
+  wageI.addEventListener("input", function () { state.wage = wageI.value; render(); });
+
+  var kindWrap = el("div", { class: "seg" }, [
+    ["unlimited", "غير محدّد المدّة"], ["fixed", "محدّد المدّة"],
+  ].map(function (k) {
+    var b = el("button", { type: "button" }, [k[1]]);
+    if (state.kind === k[0]) b.className = "on";
+    b.addEventListener("click", function () {
+      state.kind = k[0];
+      [].forEach.call(kindWrap.children, function (c) { c.className = ""; });
+      b.className = "on";
+      render();
+    });
+    return b;
+  }));
+
+  var reasonSel = el("select", {}, REASONS.map(function (x) {
+    return el("option", { value: x[0] }, [x[1]]);
+  }));
+  reasonSel.addEventListener("change", function () { state.reason = reasonSel.value; render(); });
+
+  root.appendChild(el("div", { class: "wrap" }, [
+    el("div", { class: "head" }, [
+      el("div", { class: "h1" }, ["حاسبة مكافأة نهاية الخدمة"]),
+      el("div", { class: "h2" }, ["حسابٌ داخل التطبيق — لا يُرسَل طلبٌ ولا تُحفظ بيانات."]),
+    ]),
+    field("تاريخ بداية العمل", fromI, "يُعبَّأ من ملفّك، ولك تغييره."),
+    field("تاريخ نهاية العمل", toI, "الافتراضي اليوم."),
+    field("الأجر الشهري الأخير (ريال)", wageI, "الأساسي + البدلات الثابتة."),
+    field("نوع العقد", kindWrap),
+    field("سبب انتهاء العلاقة", reasonSel),
+    errBox,
+    out,
+  ]));
+
+  // ⚠️ تاريخُ التعيين من ملفّ الموظف نفسِه — قراءةٌ واحدةٌ لا تُحفظ.
+  //    والأجرُ لا يُجلَب: لا تُخرجه واجهةُ البوابة أصلًا، ولا أفتح له
+  //    بابًا من تلقاء نفسي.
+  try {
+    fetch("/api/employee/me", { credentials: "same-origin" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        var hd = j && (j.hireDate || (j.employee && j.employee.hireDate));
+        if (hd && !state.from) {
+          state.from = String(hd).slice(0, 10);
+          fromI.value = state.from;
+          render();
+        }
+      })
+      .catch(function () { /* الحاسبةُ تعمل بلا شبكة — يكتب التاريخَ بيده */ });
+  } catch (e) { /* كذلك */ }
+
+  render();
+})();
