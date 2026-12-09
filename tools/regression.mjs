@@ -116,12 +116,13 @@ check('4', 'عدّادُ الإشعارات مصدرُه الـAPI وحدَه', 
 // ── البند ٥: نموذج الإجازة ────────────────────────────────────────────
 check('5', 'نموذجُ الإجازة يقول ما ينقصه تحت كلِّ حقل، ولا يُرسَل ناقصًا', [
   ['خطأٌ محسوبٌ لكلِّ حقل', has(BUNDLE, 'Sq9fe=Z?{')],
-  ['يُعرَض تحت الحقل', has(BUNDLE, 'Sq9err=m9=>m9?')],
-  ['تحت تاريخ البداية', has(BUNDLE, 'Sq9err(Sq9fe.from)')],
-  ['وتحت تاريخ النهاية', has(BUNDLE, 'Sq9err(Sq9fe.to)')],
-  ['وتحت سبب الإجازة', has(BUNDLE, 'Sq9err(Sq9fe.desc)')],
-  ['وتحت رقم الاتصال', has(BUNDLE, 'Sq9err(Sq9fe.contact)')],
-  ['وتحت إقرار التوقيع', has(BUNDLE, 'Sq9err(Sq9fe.sign)')],
+  // ⚠️ ويُعرَض **بعد لمس الحقل** لا قبله: الحقولُ عليها نجمةٌ أصلًا،
+  //   وحُمرةٌ على نموذجٍ لم يُلمَس إنذارٌ بلا ذنب (بطلب المالك).
+  ['تحت تاريخ البداية', has(BUNDLE, 'Sq9err(Sq9fe.from,"from")')],
+  ['وتحت تاريخ النهاية', has(BUNDLE, 'Sq9err(Sq9fe.to,"to")')],
+  ['وتحت سبب الإجازة', has(BUNDLE, 'Sq9err(Sq9fe.desc,"desc")')],
+  ['وتحت رقم الاتصال', has(BUNDLE, 'Sq9err(Sq9fe.contact,"contact")')],
+  ['وتحت إقرار التوقيع', has(BUNDLE, 'Sq9err(Sq9fe.sign,"sign")')],
   ['النهايةُ لا تسبق البداية (min + فحص)',
     has(BUNDLE, 'min:p.from||void 0') && has(BUNDLE, 'تاريخُ النهاية يسبق تاريخَ البداية')],
   ['الجوّال ٠٥ وعشرةُ أرقام', has(BUNDLE, '/^05[0-9]{8}$/')],
@@ -129,9 +130,47 @@ check('5', 'نموذجُ الإجازة يقول ما ينقصه تحت كلِّ
   ['عدد الأيام والرصيد معروضان',
     has(BUNDLE, 'children:"عدد الأيام"') && has(BUNDLE, 'children:"الرصيد المتاح"')],
   ['زرُّ الإرسال يتعطّل حتى يكتمل', has(BUNDLE, 'disabled:y||Sq9hold')],
-  ['ومعه سببُ التعطيل', has(BUNDLE, 'أكمِل ما عليه علامةٌ حمراءُ أعلاه')],
+  ['ومعه ما بقي، مُسمًّى لا مُحالًا عليه', has(BUNDLE, '"بقي: "+Sq9left.map(k9=>Sq9nm[k9])')],
   ['والفحصُ نفسُه في الخادم', has(ACTIONS, 'function assertLeaveShape(params)')],
   ['ومُركَّبٌ في مسار الإنشاء', has(ACTIONS, 'assertLeaveShape(params);')],
+]);
+
+// ── طلباتُ المالك على شاشة الطلب ──────────────────────────────────────
+check('form', 'نموذجُ الطلب: عنوانٌ مكتوب، وتاريخان متجاوران، وبلا إنذارٍ قبل اللمس', [
+  ['التاريخان ينكمشان في العمود (minWidth:0)',
+    countOf(BUNDLE, 'style:{flex:1,minWidth:0},children:[r.jsx(O,{label:"تاريخ') === 2],
+  ['العنوانُ يُبنى من اسم الخدمة في الشاشة',
+    has(BUNDLE, 'title:e.indexOf("طلب ")===0?e:"طلب "+e')],
+  ['وهو للقراءة لا للتعديل', has(BUNDLE, 'value:h.title,readOnly:!0')],
+  ['الخطأُ لا يظهر قبل لمس حقله', has(BUNDLE, 'Sq9err=(m9,k9)=>m9&&Sq9tc[k9]?')],
+  ['واللمسُ يُعلَّم من المُعالجَين المشترَكين', has(BUNDLE, 'Sq9tch=C=>Sq9stc(')],
+  ['ورقمُ الاتصال ومربّعُ الإقرار يُعلِّمان نفسيهما',
+    has(BUNDLE, 'Sq9tch("contact")') && has(BUNDLE, 'Sq9tch("sign")')],
+  ['والباقي يُقال رماديًّا عند الزرّ', has(BUNDLE, '"بقي: "+Sq9left.map(k9=>Sq9nm[k9])')],
+  ['ولا إحالةَ إلى «علامةٍ حمراء»', !has(BUNDLE, 'أكمِل ما عليه علامةٌ حمراءُ أعلاه')],
+]);
+
+check('draft', 'المسوّدةُ تبقى بعد إغلاق التطبيق، وتُمسح مع الحساب', [
+  ['تُحفظ في localStorage', has(BUNDLE, 'localStorage.setItem("sq-draft-"+e')],
+  ['وتُقرأ منه', has(BUNDLE, 'localStorage.getItem("sq-draft-"+e')],
+  ['ولم تبقَ في sessionStorage', !has(BUNDLE, 'sessionStorage.setItem("sq-draft-"+e')],
+  ['والمسحُ يبلغها هناك', has(WIPE, 'k.indexOf(DRAFT) === 0')],
+]);
+
+check('switch-user', 'تبديلُ الحساب لا يُظهر بياناتِ من سبق', [
+  ['الخروجُ يُعيد فتحَ التطبيق', has(BUNDLE, 'const Sq9re=()=>{try{location.replace("/")}catch(e9){}}')],
+  ['بعد إتمام نداء الخروج لا قبلَه', has(BUNDLE, 'oe.logout().catch(()=>{}).then(Sq9re,Sq9re)')],
+]);
+
+check('tabs', '«مهامي» رُفعت من الشريط السفليّ وبابُها باقٍ', [
+  ['لا تبويبَ للمهام', !has(BUNDLE, '{k:"tasks",l:"مهامي"')],
+  ['وبطاقةُ «المهام والجدول» كما هي', has(read('public/schedule-entry.js') || '', 'المهام والجدول')],
+]);
+
+check('cancel-odoo', 'الإلغاءُ يبلغ أودو أو لا يقع', [
+  ['لا إلغاءَ بلا معرّفٍ في أودو', has(BUNDLE, 'غير مرتبطٍ بسجلٍّ في أودو')],
+  ['والحالةُ تُقرأ بعده من الخادم', has(BUNDLE, 'o({type:"MERGE_REQ",req:ic(r9)});return')],
+  ['والزرُّ على الملكيّة لا على الدور', !has(BUNDLE, 'a==="employee"&&h&&r.jsx(X,{kind:"danger"')],
 ]);
 
 // ── البند ٨: أرقامُ بطاقة الإجازات ────────────────────────────────────
