@@ -85,6 +85,21 @@ app.use(helmet({
   crossOriginEmbedderPolicy: false,
 }));
 app.use(compression());
+
+// ⚠️ Permissions-Policy: ما لا يستعمله التطبيقُ يُغلَق صراحةً، فلا يفتحه
+// سكربتٌ حُقن يومًا ولا إطارٌ مضمَّن. والتطبيقُ يستعمل اثنين لا غير —
+// الكاميرا (صورةُ الملفّ ومسحُ الباركود) والموقع (بصمةُ الحضور) — وكلاهما
+// من المصدر نفسِه. وما عداهما مغلقٌ على الجميع.
+// ⚠️ والقائمةُ مقصورةٌ على ما تعرفه المتصفّحاتُ فعلًا: اسمٌ مجهولٌ يُسجَّل
+// تحذيرًا في الطرفيّة عند كلِّ فتحة، وقد شكا تقريرُ الفحص من ضجيجها.
+app.use((req, res, next) => {
+  res.setHeader("Permissions-Policy", [
+    "camera=(self)", "geolocation=(self)", "microphone=()", "payment=()",
+    "usb=()", "autoplay=()", "display-capture=()", "midi=()", "serial=()",
+    "bluetooth=()", "accelerometer=()", "gyroscope=()", "magnetometer=()",
+  ].join(", "));
+  next();
+});
 app.use(express.json({ limit: "30mb" }));   // يسمح بالمرفقات base64 — أوسع من سقف المرفقات نفسه (٢٤م) فلا يُردّ ملفٌّ كامل بخطأٍ غامض
 app.use(cookieParser());
 

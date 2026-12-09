@@ -1010,6 +1010,12 @@ function newTaskSheet(refresh) {
           const title = name.value.trim();
           if (!title) { toast("اكتب العنوان", true); return; }
           if (!due.value) { toast("حدّد تاريخ التسليم", true); return; }
+          // ⚠️ و`min` على حقل التاريخ يقيّد المُنتقي لا القيمة: من كتب
+          //    التاريخَ بيده أو لصقه يمرّ منه. فالفحصُ هنا أيضًا — وفي
+          //    الخادم ثالثةً (task.create يقيس باليوم بتوقيت الرياض).
+          if (due.value < todayISO()) {
+            toast("تاريخُ التسليم مضى — اختر اليومَ أو بعده", true); return;
+          }
           if (mode === "other" && (!otherSel || !Number(otherSel.value))) {
             toast("اختر القسم", true); return;
           }
