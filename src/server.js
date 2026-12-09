@@ -324,6 +324,23 @@ if (fs.existsSync(frontendPath)) {
   // الجوّالَ ولا اللوحيَّ بشيء. وهذا توسيعٌ لا إعادةُ تصميم: الجداولُ
   // تتنفّس، وترتيبُ العناصر كما هو.
   const WIDE_CSS = "<style id=\"sq-wide\">@media (min-width:1024px){"
+
+  // ⚠️ حقلُ التاريخ على آيفون: تقريرُ المالك قال إنّ «تاريخ النهاية» يركب
+  // على «تاريخ البداية» ويخرج عن الشاشة — بعد إصلاحين قِيسا سليمَين في
+  // متصفّحِ سطحِ مكتبٍ بعرض ٣٩٠. والسبب أنّ Safari على iOS يعطي
+  // `input[type=date]` عرضًا أصليًّا يفرضه مُنتقيه، ولا ينكمش بـ`flex`
+  // ولا بـ`min-width` من داخل السمة. فالقاعدةُ هنا بـ`!important` تغلب
+  // السماتِ المضمّنة التي تكتبها الحزمة، ولا تحتاج قياسًا يصيب أو يخطئ:
+  // على الشاشة الضيّقة **كلُّ حقلٍ سطرٌ كامل**.
+  const DATE_CSS = "<style id=\"sq-date-fit\">@media (max-width:520px){"
+    + "div[style*=\"1 1 150px\"]{flex:1 1 100%!important;min-width:0!important}"
+    + "input[type=\"date\"],input[type=\"time\"],input[type=\"datetime-local\"]{"
+    + "display:block!important;width:100%!important;min-width:0!important;"
+    + "max-width:100%!important;box-sizing:border-box!important;"
+    + "-webkit-appearance:none!important;appearance:none!important}"
+    + "}</style>";
+  const withDateFit = (src) => src.includes("id=\"sq-date-fit\"") ? src
+    : src.replace("</head>", `${DATE_CSS}</head>`);
     + "div[style*=\"max-width: 440px\"]{max-width:860px!important}}</style>";
   const withWide = (src) => src.includes("id=\"sq-wide\"") ? src
     : src.replace("</head>", `${WIDE_CSS}</head>`);
@@ -347,8 +364,8 @@ if (fs.existsSync(frontendPath)) {
   const bust = (src) => src.replace(
     /(src="\/(?:viewer|chpw|push|live|i18n)\.js)\?v=[^"]*"/g,
     `$1?v=${config.version}"`);
-  const indexHtml = withEos(withWipe(withWide(
-    withNavUrl(withSchedule(bust(stamp(fs.readFileSync(frontendPath, "utf8"))))))));
+  const indexHtml = withDateFit(withEos(withWipe(withWide(
+    withNavUrl(withSchedule(bust(stamp(fs.readFileSync(frontendPath, "utf8")))))))));
   const swSource = stamp(fs.readFileSync(path.join(publicDir, "sw.js"), "utf8"));
   console.log(`📦 نسخة التطبيق المنشورة: ${config.version}`);
 

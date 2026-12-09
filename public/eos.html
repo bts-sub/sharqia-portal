@@ -38,6 +38,12 @@
     outline:none;
   }
   input:focus,select:focus{border-color:var(--gold)}
+  /* ⚠️ حقلُ التاريخ على iOS له عرضٌ أصليٌّ يفرضه مُنتقيه فيفيض عن حاضنته.
+     فيُنزع مظهرُه الأصليُّ ويُلزَم عرضَ السطر — وهو هنا سطرٌ كاملٌ أصلًا. */
+  input[type="date"]{
+    display:block; width:100%; min-width:0; max-width:100%;
+    -webkit-appearance:none; appearance:none;
+  }
   .seg{display:flex; gap:8px; flex-wrap:wrap}
   .seg button{
     flex:1 1 140px; padding:11px 8px; border-radius:11px; cursor:pointer;

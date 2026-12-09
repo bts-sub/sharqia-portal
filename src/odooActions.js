@@ -158,6 +158,14 @@ async function flagOpenShift(empId, attId, checkIn) {
 // (JPEG في الغالب)، ووسمُها png في الـ data URI وسمٌ كاذب يرفضه بعض العملاء.
 function imgDataUri(b64) {
   if (!b64) return "";
+  // ⚠️ صورةُ أودو المولَّدةُ تلقائيًّا ليست صورةً: SVG صغيرٌ فيه حرفٌ على
+  //   خلفيّةٍ ملوّنة، يُولّده أودو لمن لا صورةَ له. وكانت تُرسَل فتُعرض —
+  //   فيرى الموظفُ «A» على أخضرَ مكان صورته، وهو حرفٌ من اسمٍ آخرَ أحيانًا
+  //   (اسمِ المستخدم المرتبط لا اسمِ الموظف). والتطبيقُ له بديلُه: أوّلُ
+  //   حرفٍ من اسم صاحب البطاقة بطقم ألوانه. فتُردّ فارغةً ليظهر البديل.
+  //   (مُثبت: الموظف ٢٣١ `image_256` طولُه ٤٢٠ بايتًا يبدأ بـ`<?xml`.)
+  const h0 = String(b64).slice(0, 12);
+  if (h0.startsWith("PHN2Z") || h0.startsWith("PD94bWw")) return "";
   const head = String(b64).slice(0, 12);
   const mime = head.startsWith("/9j/") ? "jpeg"
     : head.startsWith("iVBORw0") ? "png"
