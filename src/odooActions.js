@@ -4976,7 +4976,7 @@ const actions = {
           if (!req.hr_signed_on)
             throw new Error("المخالصة تُفتح بعد اعتماد الموارد البشرية لبنودها");
           const mine = toEmpId(req.employee_id) === toEmpId(empId);
-          if (!mine && role !== "hr" && role !== "hrm")
+          if (!mine && !READ_ALL_ROLES.includes(role))
             throw new Error("مستند المخالصة لصاحبه وللموارد البشرية");
         }
         const [lt] = await odoo.searchRead("sharqia.portal.letter",
