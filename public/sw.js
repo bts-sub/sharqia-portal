@@ -88,21 +88,31 @@ self.addEventListener("install", (e) => {
 self.addEventListener("activate", (e) => {
   e.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys
-      .filter((k) => k !== SHELL && k !== ASSETS && k !== STATIC && k !== APIDATA)
-      .map((k) => caches.delete(k)));
+    const stale = keys.filter((k) =>
+      k !== SHELL && k !== ASSETS && k !== STATIC && k !== APIDATA);
+    await Promise.all(stale.map((k) => caches.delete(k)));
     await self.clients.claim();
+
+    // ⚠️ أوّلُ تثبيتٍ لا تُعاد فيه النوافذ: لا نسخةَ قديمةً تُستبدَل أصلًا،
+    //    والإعادةُ حينها تقع والصفحةُ ما زالت تُركَّب. وقد شُوهد في الفحص:
+    //    تنقّلاتٌ متتابعةٌ ثمّ صفحةٌ لا تردّ على شيء.
+    const hadOld = stale.some((k) => /^(shell|assets|apidata)-/.test(k));
+    if (!hadOld) return;
 
     // (3) تطبيقٌ مثبّت على iOS لا تنتهي صفحته بإغلاقه — تُستعاد من الذاكرة
     //     بلا إعادة تحميل، فيبقى الموظف على حزمةٍ قديمة إلى الأبد مهما نُشر
     //     جديد. حين يُفعَّل عاملٌ جديد نُعيد تحميل كل نافذة مفتوحة بأنفسنا،
     //     فلا يحتاج أحد إلى إغلاق التطبيق يدويًّا.
     const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    // ⚠️ ولا يُنتظَر النقلُ داخل waitUntil: التنقّلُ يمرّ بمعالج fetch،
+    //    ومعالجُ fetch لا يعمل حتى ينتهي التفعيل — فينتظر كلٌّ منهما
+    //    صاحبَه. يُطلَق النقلُ ويُترك، وإن أبى فرسالةٌ إلى الصفحة.
     for (const c of wins) {
       try {
-        if (typeof c.navigate === "function") await c.navigate(c.url);
-        else c.postMessage("RELOAD");
-      } catch { c.postMessage("RELOAD"); }
+        if (typeof c.navigate === "function") {
+          c.navigate(c.url).catch(() => { try { c.postMessage("RELOAD"); } catch (e) {} });
+        } else c.postMessage("RELOAD");
+      } catch { try { c.postMessage("RELOAD"); } catch (e) {} }
     }
   })());
 });

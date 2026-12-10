@@ -231,7 +231,7 @@
       // ⚠️ يُقارَن الرقمُ قبل التعليم: العاملُ يُبلِّغ عند **كلِّ** تنقّل،
       //    ولو عُدَّ كلُّ بلاغٍ تحديثًا لدارت الصفحةُ على نفسها بلا نهاية.
       //    وقعت في الفحص: إعادةُ تحميلٍ تلو إعادةٍ حتى شُلَّت الصفحة.
-      if (d === "RELOAD") { if (live && live !== build()) window.SQ_markUpdate(live); return; }
+      if (d === "RELOAD") { check(); return; }   // يسأل الخادمَ ثمّ يقرّر
       if (d && d.sq === "new-build") {
         var v = String(d.v || "");
         if (v && build() && v !== build()) window.SQ_markUpdate(v);
