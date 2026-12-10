@@ -220,7 +220,7 @@
   window.addEventListener("pageshow", wake);     // عودةٌ من ذاكرة الصفحات على iOS
   window.addEventListener("focus", wake);
   setInterval(function () { if (document.visibilityState === "visible") wake(); }, POLL);
-  setInterval(maybe, 15000);
+  setInterval(maybe, 5000);
   setTimeout(check, 2500);
 
   // عاملُ الخدمة يرى الجديدَ قبل الصفحة: معالجُ التنقّل يَخدم المحفوظَ
