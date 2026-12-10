@@ -259,6 +259,35 @@ check('leave-form', 'نموذجُ الإجازة: ما لا يُملأ لا يُ
   ['و«بطاقتي» رُفع من المربّعات', !has(BUNDLE, '["بطاقتي",Fr,()=>e({name:"idcard"})]')],
 ]);
 
+check('account', '«حسابي»: بياناتي والإعدادات بابان لا تسعةُ بطاقات', [
+  ['صفحةُ «بياناتي»', has(BUNDLE, 'function SqMyData({go:e})')],
+  ['وصفحةُ «الإعدادات»', has(BUNDLE, 'function SqPrefs({go:e})')],
+  ['ومساراهما مُركَّبان',
+    has(BUNDLE, '"myData"?q=r.jsx(SqMyData') && has(BUNDLE, '"prefs"?q=r.jsx(SqPrefs')],
+  ['وبطاقاتُ حسابي المنقولةُ مخفيّة',
+    has(BUNDLE, '!1&&r.jsxs(A,{onClick:()=>e({name:"workData"})')
+    && has(BUNDLE, '!1&&r.jsxs(A,{onClick:()=>e({name:"personalData"})')
+    && has(BUNDLE, '!1&&r.jsx(SqSettings,{})')],
+  ['وبابُ «بياناتي» ظاهر', has(BUNDLE, 'children:"بياناتي"')],
+  ['وبابُ «الإعدادات» ظاهر', has(BUNDLE, 'children:"الإعدادات"})')],
+]);
+
+check('leave-alt', '«البديل أثناء الإجازة» بالاسم الذي يفهمه الموظف', [
+  ['عنوانُ القسم', has(BUNDLE, 'children:"البديل أثناء الإجازة (اختياري)"')],
+  ['واسمُ الحقل', has(BUNDLE, 'r.jsx(O,{label:"البديل"')],
+  ['ولم يبقَ الاسمُ القديم', !has(BUNDLE, 'label:"المسؤول أثناء الإجازة"')],
+]);
+
+check('eos-brief', 'الحاسبةُ تقول الخلاصةَ لا طريقةَ الحساب', [
+  ['لا تفصيلَ للخمس الأُوَل', !has(read('public/eos.js') || '', 'أوّل خمس سنوات')],
+  ['ولا لجزء السنة', !has(read('public/eos.js') || '', 'جزءُ السنة محسوبٌ بنسبته')],
+  ['والخلاصةُ ثلاثةُ سطور',
+    has(read('public/eos.js') || '', '["مدّة الخدمة"')
+    && has(read('public/eos.js') || '', '["نسبةُ الاستحقاق حسب السبب"')
+    && has(read('public/eos.js') || '', '["المبلغ المستحق"')],
+  ['وأداةُ مقارنة الطرق موجودة', !!read('tools/eos-compare.mjs')],
+]);
+
 check('two-col', 'صفوفُ الحقلين لا تفيض على الشاشة الضيّقة', [
   ['فجوةٌ واضحةٌ والتفافٌ عند الضيق',
     countOf(BUNDLE, 'display:"flex",gap:12,flexWrap:"wrap"') >= 11],
