@@ -31,6 +31,8 @@
   window.SQ_UPDATE_V2 = true;
 
   var TRY = "sq.upd";           // {v:النسخةُ المطلوبة, n:كم محاولةً جرت}
+  var LAST = "sq.updAt";        // متى كانت آخرُ إعادةِ تحميلٍ تلقائيّة
+  var LOADED = Date.now();
   var MAX = 3;                  // بعدَها لا إعادةَ تحميلٍ تلقائيّة: شريطٌ فقط
   var IDLE = 90000;             // سكونٌ يُعَدُّ فراغًا من العمل
   var BAR_AFTER = 20000;        // متى يُرى الشريطُ لمن يعمل ولا يسكن
@@ -119,9 +121,20 @@
   // ══ التطبيقُ الفعليّ للتحديث ══════════════════════════════════════════
   function apply(force) {
     if (busy) return;
+    // ⚠️ مكبحُ الدوران: إعادةُ تحميلٍ تلقائيّةٌ واحدةٌ كلَّ نصف دقيقة على
+    //    الأكثر، ولا شيءَ في أوّل خمس ثوانٍ من عمر الصفحة. فأيُّ خللٍ في
+    //    كشف النسخة يُنتج شريطًا يُنتظر، لا صفحةً تدور على نفسها. والزرُّ
+    //    (force) لا يُكبَح: الضاغطُ عليه يعلم ما يفعل.
+    var now = Date.now();
+    if (!force) {
+      if (now - LOADED < 5000) return;
+      var last = Number(get(LAST) || 0);
+      if (last && now - last < 30000) { showBar(); return; }
+    }
     var v = live || state().v || "new";
     var n = tries(v) + 1;
     if (n > MAX && !force) { showBar(); return; }
+    set(LAST, String(now));
     busy = true;
     bump(v, n);
     var reg = null;
@@ -215,8 +228,14 @@
   if ("serviceWorker" in navigator) {
     navigator.serviceWorker.addEventListener("message", function (e) {
       var d = e && e.data;
-      if (d === "RELOAD") return window.SQ_markUpdate();
-      if (d && d.sq === "new-build") window.SQ_markUpdate(String(d.v || ""));
+      // ⚠️ يُقارَن الرقمُ قبل التعليم: العاملُ يُبلِّغ عند **كلِّ** تنقّل،
+      //    ولو عُدَّ كلُّ بلاغٍ تحديثًا لدارت الصفحةُ على نفسها بلا نهاية.
+      //    وقعت في الفحص: إعادةُ تحميلٍ تلو إعادةٍ حتى شُلَّت الصفحة.
+      if (d === "RELOAD") { if (live && live !== build()) window.SQ_markUpdate(live); return; }
+      if (d && d.sq === "new-build") {
+        var v = String(d.v || "");
+        if (v && build() && v !== build()) window.SQ_markUpdate(v);
+      }
     });
   }
 })();
