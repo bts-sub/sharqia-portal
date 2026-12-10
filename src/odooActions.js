@@ -4966,8 +4966,19 @@ const actions = {
         if (!id) throw new Error("معرّف الطلب مطلوب");
         // ⚠️ بالإذن لا بالدور: كان كلُّ من يحمل «مدير» أو «مالية» يفتح مستندَ
         // أيِّ طلبٍ في المنشأة برقمه — ومستندُ الطلب خطابٌ رسميّ قد يحمل راتبًا.
-        const req = await readRequestIfAllowed(ctx?.user, id);
+        const req = await readRequestIfAllowed(ctx?.user, id, ["hr_signed_on"]);
         if (!req) throw new Error("الطلب غير موجود");
+        // ⚠️ المخالصةُ لا تُفتح قبل أن تعتمد الموارد البشرية بنودَها: المستند
+        // يُبنى في كلِّ اعتماد، فما قبلها ورقةٌ بلا بنودٍ أو ببنودٍ ناقصة —
+        // ويوقّع الموظف عليها إبراءً لذمّة. ولا يفتحها غيرُ صاحبها والموارد
+        // البشرية: مبلغُ مخالصةٍ بيانٌ ماليٌّ شخصيّ.
+        if (req.service === "مخالصة") {
+          if (!req.hr_signed_on)
+            throw new Error("المخالصة تُفتح بعد اعتماد الموارد البشرية لبنودها");
+          const mine = toEmpId(req.employee_id) === toEmpId(empId);
+          if (!mine && role !== "hr" && role !== "hrm")
+            throw new Error("مستند المخالصة لصاحبه وللموارد البشرية");
+        }
         const [lt] = await odoo.searchRead("sharqia.portal.letter",
           [["request_id", "=", id]], ["pdf_file", "pdf_name"],
           { limit: 1, order: "id desc" });
