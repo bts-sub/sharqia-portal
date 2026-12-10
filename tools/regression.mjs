@@ -270,6 +270,11 @@ check('account', '«حسابي»: بياناتي والإعدادات بابان
     && has(BUNDLE, '!1&&r.jsx(SqSettings,{})')],
   ['وبابُ «بياناتي» ظاهر', has(BUNDLE, 'children:"بياناتي"')],
   ['وبابُ «الإعدادات» ظاهر', has(BUNDLE, 'children:"الإعدادات"})')],
+  // البند ١د: ما تكرّر يُرفع — حالتُه في بطاقة الاسم أو داخل «بياناتي»
+  ['وشريطُ الاكتمال مرفوعٌ من حسابي', has(BUNDLE, '!1&&r.jsx(SqDone,{go:e})')],
+  ['و«الدور الحالي» مرفوع',
+    has(BUNDLE, '!1&&r.jsxs("div",{style:{textAlign:"center",fontSize:11,color:t.textMut,marginTop:14}')],
+  ['و«العهد الحالية» مرفوعةٌ من حسابي', has(BUNDLE, '!1&&r.jsx(Dn,{title:"العهد الحالية"')],
 ]);
 
 check('leave-alt', '«البديل أثناء الإجازة» بالاسم الذي يفهمه الموظف', [
