@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <script>try{var t=localStorage.getItem("salesTheme");if(t==="dark"||t==="light")document.documentElement.setAttribute("data-theme",t);}catch(e){}</script>
-<script src="/static/i18n-dict.js?v=3.144.0"></script>
+<script src="/static/i18n-dict.js?v=3.171.0"></script>
 <script src="/static/i18n.js?v=3.101.0"></script>
 <title>مبيعات بيت العباءة الشرقية</title>
 <meta name="description" content="فواتير ولينكات دفع ماي فاتورة بالمنتجات — موصّل بأودو." />
@@ -94,6 +94,9 @@
     display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:transform .08s ease,filter .15s}
   .btn:active{transform:scale(.98)}
   .btn:disabled{opacity:.55;cursor:not-allowed}
+  /* زرٌّ ينتظر أودو (busyBtn): يبقى واضحًا بدائرةٍ تدور، لا باهتًا كالمقفول */
+  .btn[data-busy]:disabled{opacity:.92;cursor:progress}
+  .btn-spin{width:18px;height:18px;flex:none;border:2px solid currentColor;border-top-color:transparent;border-radius:50%;animation:sp .7s linear infinite}
   .btn.gold{background:linear-gradient(135deg,#D7B443,var(--gold) 55%,var(--gold-d));color:#fff;box-shadow:0 6px 18px rgba(201,162,39,.35)}
   .btn.dark{background:var(--navy);color:#F3EAD3}
   .btn.soft{background:var(--surface2);color:var(--text);border:1px solid var(--line)}
@@ -662,6 +665,14 @@
         if (unread){ var e2 = new Error("لم يصل ردّ الخادم — تأكد من الإنترنت وحاول مرة أخرى"); e2.status = r.status; throw e2; }
         return d; });
     });
+  }
+  // زرٌّ ينتظر ردّ أودو: دائرةٌ تدور ونصٌّ («جارٍ الإرسال للكاشير…») بدل زرٍّ باهتٍ يبدو معلّقًا، فلا يُضغط مرّتين.
+  // يُرجع دالةً تعيده كما كان (عند الخطأ).
+  function busyBtn(btn, text){
+    if (!btn) return function(){};
+    var html = btn.innerHTML; btn.disabled = true; btn.setAttribute("data-busy", "1");
+    btn.innerHTML = '<span class="btn-spin" aria-hidden="true"></span>' + esc(text);
+    return function(){ btn.innerHTML = html; btn.disabled = false; btn.removeAttribute("data-busy"); };
   }
   function initials(name){ var p = String(name || "؟").trim().split(/\s+/); return (p[0] || "؟").charAt(0) + (p[1] ? p[1].charAt(0) : ""); }
   function parseTs(s){ return new Date(String(s).replace(" ", "T") + "Z"); }
@@ -1664,13 +1675,13 @@
       var ph = composePhone(cc, $("#p", ov).value);
       if (ph.error){ toast(ph.error); $("#p", ov).focus(); return; }
       if (rule("require_phone") && !ph.phone){ toast("جوال العميل مطلوب"); $("#p", ov).focus(); return; }
-      $("#save", ov).disabled = true;
+      var ready = busyBtn($("#save", ov), "جارٍ حفظ العميل…");
       var body = {name: name, phone: ph.phone, email: $("#e", ov).value.trim(), city: $("#ci", ov).value.trim(), scope: isInt() ? "internal" : "external"};
       if (pass){ body.passport_no = pass.passport_no; body.nationality = pass.nationality; body.birthdate = pass.birthdate;
         body.passport_expiry = pass.passport_expiry; body.gender = pass.gender; }
       api("/customers", {method: "POST", body: body})
         .then(function(d){ ov.remove(); pickedCustomer(onPick, {id: d.id, name: d.name, phone: d.phone || body.phone}); toast(d.existing ? "العميل مسجَّل من قبل — اختير" : "أُضيف العميل"); })
-        .catch(function(e){ toast(e.message); $("#save", ov).disabled = false; });
+        .catch(function(e){ toast(e.message); ready(); });
     };
   }
 
@@ -3295,6 +3306,10 @@
     api("/pos-orders/" + id).then(function(o){ if (view.name === "posorder" && view.id === id) renderPosOrder(o); })
       .catch(function(e){ main.innerHTML = '<div class="empty"><b>تعذّر</b>' + esc(e.message) + '</div>'; });
   }
+  // الطلب كما أعاده أودو بعد الإرسال (كاملًا): يُعرض في الحال بلا قراءةٍ أخرى من أودو (3.171.0)
+  function showPosOrder(o){
+    view = {name: "posorder", id: o.id}; setNav("invoices"); updateCartUI(); renderPosOrder(o);
+  }
   function renderPosOrder(o){
     var can2 = o.can, who = o.partner ? o.partner.name : "عميل معرض";
     main.innerHTML = '<div class="h1"><button class="icon-btn" id="bk" aria-label="رجوع">' + ICON.back + '</button><span class="grow num">' + esc(o.name) + '</span><button class="icon-btn" id="rf" aria-label="تحديث">' + ICON.refresh + '</button></div>'
@@ -3343,9 +3358,9 @@
     var post = function(action, okMsg){ return orderAction(api("/pos-orders/" + o.id + "/" + action, {method: "POST"}), okMsg); };
     var again = function(n){ renderPosOrder(n); };
     if ($("#aRecv")) $("#aRecv").onclick = function(){ post("receive", "استُلم الطلب").then(again, function(){}); };
-    if ($("#aStaffHr")) $("#aStaffHr").onclick = function(){ this.disabled = true; post("staff-hr", "أُرسل للموارد البشرية — يصل الكاشير بعد اعتماد السلفة").then(again, function(){ screenPosOrder(o.id); }); };
+    if ($("#aStaffHr")) $("#aStaffHr").onclick = function(){ busyBtn(this, "جارٍ الإرسال للموارد البشرية…"); post("staff-hr", "أُرسل للموارد البشرية — يصل الكاشير بعد اعتماد السلفة").then(again, function(){ screenPosOrder(o.id); }); };
     if ($("#aEdit")) $("#aEdit").onclick = function(){ post("open").then(startEditing, function(){}); };
-    if ($("#aCash")) $("#aCash").onclick = function(){ this.disabled = true; post("cashier", cashierMsg("أُرسل للكاشير")).then(again, function(){ screenPosOrder(o.id); }); };
+    if ($("#aCash")) $("#aCash").onclick = function(){ busyBtn(this, "جارٍ الإرسال للكاشير…"); post("cashier", cashierMsg("أُرسل للكاشير")).then(again, function(){ screenPosOrder(o.id); }); };
     if ($("#aMove")) $("#aMove").onclick = function(){ this.disabled = true; transferOrder(o).then(again, function(){ screenPosOrder(o.id); }); };
     if ($("#aBack")) $("#aBack").onclick = function(){ if (confirm("يُلغى من شاشة الكاشير ويعود مفتوحًا للتعديل. متابعة؟")) post("recall", "عاد الطلب للتعديل").then(again, function(){}); };
     if ($("#aPrint")) $("#aPrint").onclick = function(){ openReceipt(o); };
@@ -3507,13 +3522,15 @@
     wireClaim(main);
     if ($("#bk")) $("#bk").onclick = function(){ var o = leaveEditing(); api("/pos-orders/" + o.id + "/release", {method: "POST"}).catch(function(){}); screenPosOrder(o.id); };
     // الاستقطاع من الراتب لا يصل الكاشير قبل الموارد البشرية: الزر نفسه يرسله سلفةً
+    // و«إرسال للكاشير» طلبٌ واحد (send): البوابة تحفظه وترسله وتعيده كاملًا فيُعرض بلا قراءةٍ أخرى (3.171.0)
     $("#toCash").onclick = function(){
       var hr = staffOn() && staffSale.pay === "payroll";
       saveInternal(function(o){ return hr
         ? orderAction(api("/pos-orders/" + o.id + "/staff-hr", {method: "POST"}), "أُرسل للموارد البشرية — يصل الكاشير بعد اعتماد السلفة")
-        : orderAction(api("/pos-orders/" + o.id + "/cashier", {method: "POST"}), cashierMsg("أُرسل للكاشير")); }); };
+        : orderAction(api("/pos-orders/" + o.id + "/cashier", {method: "POST"}), cashierMsg("أُرسل للكاشير")); },
+        {btn: "#toCash", busy: hr ? "جارٍ الإرسال للموارد البشرية…" : "جارٍ الإرسال للكاشير…", send: !hr, fresh: true}); };
     $("#toSave").onclick = function(){ saveInternal(function(o){ return api("/pos-orders/" + o.id + "/release", {method: "POST"}).then(function(){
-      toast(o.code ? "حُفظ الطلب — كود العميل " + o.code : "حُفظ الطلب"); return o; }); }); };
+      toast(o.code ? "حُفظ الطلب — كود العميل " + o.code : "حُفظ الطلب"); return o; }); }, {btn: "#toSave", busy: "جارٍ الحفظ…"}); };
     $("#toMove").onclick = function(){ saveInternal(transferOrder); };
     renderCust(); renderStaff(); renderStaffBtn(); updateCartUI();
   }
@@ -3577,7 +3594,10 @@
         : st.state === "rejected" ? '<div class="note" style="margin:8px 0 0;background:var(--bad-soft);color:var(--bad)">لم تُعتمد السلفة — عدّل الطلب (نقدًا مثلًا) أو ألغِه.</div>' : '')
       + '</div>';
   }
-  function saveInternal(then){
+  // opts: btn الزر المضغوط وbusy نصّه وهو ينتظر؛ send «إرسال للكاشير» في طلبٍ واحد (البوابة 3.171.0، وأقدم منها تتجاهله
+  // فيرجع الطلب بلا sent ويُرسل كما كان)؛ fresh ما يُرجعه then طلبٌ كامل يُعرض بلا قراءةٍ أخرى.
+  function saveInternal(then, opts){
+    opts = opts || {};
     if (!can("internal")){ toast("حسابك غير مربوط بنقطة بيع"); return; }
     var others = iorder ? iorder.lines.some(function(l){ return !l.mine; }) : false;
     if (!cart.length && !others){ toast("أضف منتجًا واحدًا على الأقل"); return; }
@@ -3595,12 +3615,21 @@
     if (can("staff_sale")) body.staff = staffOn() ? {employee_id: staffSale.emp.id, pay: staffSale.pay} : false;
     // طلب موظفٍ بدأه غيره: عميله الموظف يبقى كما هو
     if (staffOn()){ if (can("staff_sale")) body.partner_id = false; else delete body.partner_id; body.tax_free = false; }
+    if (opts.send) body.send = true;
     var btns = ["#toCash", "#toMove", "#toSave"].map(function(s){ return $(s); });
-    btns.forEach(function(b){ b.disabled = true; });
+    var ready = opts.btn ? busyBtn($(opts.btn), opts.busy || "جارٍ الحفظ…") : function(){};
+    btns.forEach(function(b){ if (b) b.disabled = true; });
     var save = iorder ? api("/pos-orders/" + iorder.id, {method: "PUT", body: body}) : api("/pos-orders", {method: "POST", body: body});
-    save.then(function(o){ iorder = o; return then(o); }).then(function(o){
-      leaveEditing(); screenPosOrder(o.id);
-    }).catch(function(e){ toast(e.message); btns.forEach(function(b){ if (b) b.disabled = false; }); });
+    save.then(function(o){
+      iorder = o;
+      // حُفظ ولم يُرسل (أودو أقدم من الإرسال في طلبٍ واحد): يبقى محفوظًا، والضغطة التالية تعدّله وترسله
+      if (o.send_error) throw new Error(o.send_error);
+      if (o.sent){ var m = cashierMsg("أُرسل للكاشير")(o); if (m) toast(m); refreshIncoming(); return o; }
+      return then(o);
+    }).then(function(o){
+      leaveEditing();
+      if (opts.fresh && o && o.can && o.route) showPosOrder(o); else screenPosOrder(o.id);
+    }).catch(function(e){ toast(e.message); ready(); btns.forEach(function(b){ if (b) b.disabled = false; }); });
   }
   // عنوان الإجمالي: مرتجعٌ يرجع فيه المال للعميل، واستبدالٌ يدفع فيه الفرق
   function totLabel(amount, kind){

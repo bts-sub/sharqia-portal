@@ -622,10 +622,49 @@ r.get("/api/sales/staff-employees", run(async (req, res) => {
 r.post("/api/sales/pos-orders/:id/staff-hr", run(async (req, res) => {
   res.json(await execKw(APP, "app_order_staff_hr", [req.appToken, num(req.params.id)]));
 }));
+// حفظ طلب المعرض (id: تعديله، وبلا id: إنشاؤه). ومع send: true هو «إرسال للكاشير» من شاشة الطلب: الحفظ والإرسال طلبٌ
+// واحد لأودو (app_order_send، أودو sharqia_sales_app_pos 19.0.1.43.0)، والردّ الطلبُ كاملًا بـsent فلا يقرؤه التطبيق ثانيةً.
+// كان التطبيق يحفظ ثم يرسل ثم يقرأ: ثلاث رحلاتٍ متتابعة، كلٌّ منها ينتظر دوره عند أودو (3.171.0).
+// أودو أقدم: تحفظ البوابة ثم ترسل (طلبان لأودو، ورحلةٌ واحدة من الجوال)، ولا تسأله عن الدالة ثانيةً عشر دقائق.
+// وبوابةٌ أقدم تتجاهل send فيرجع الطلب بلا sent، فيرسله التطبيق بنفسه كما كان.
+const SEND_RETRY_MS = 10 * 60_000;
+let sendMissingUntil = 0;
+const sendMissing = (e) => /app_order_send\b/.test(String((e && e.message) || ""))
+  && /does not exist|doesn't exist|has no attribute/i.test(String((e && e.message) || ""));
+async function saveOrder(req, id) {
+  const b = req.body || {};
+  const { partner_id, lines, note, phone } = b;
+  const save = id
+    ? { method: "app_order_save", order_id: id, partner_id: partner_id === undefined ? null : (num(partner_id) || false),
+        note: note === undefined ? null : String(note || ""), kw: taxFreeKw(b, phone === undefined ? {} : { phone: String(phone || "") }) }
+    : { method: "app_order_create", order_id: false, partner_id: num(partner_id) || false,
+        note: note ? String(note) : false, kw: taxFreeKw(b, phone ? { phone: String(phone) } : {}) };
+  const args = id ? [req.appToken, id, orderLines(lines), save.partner_id, save.note]
+    : [req.appToken, save.partner_id, orderLines(lines), save.note];
+  if (b.send !== true) return execKw(APP, save.method, args, save.kw);
+  if (Date.now() >= sendMissingUntil) {
+    try {
+      const o = await execKw(APP, "app_order_send", [req.appToken], {
+        order_id: save.order_id, lines: orderLines(lines), partner_id: save.partner_id, note: save.note, ...save.kw });
+      return { ...o, sent: true };
+    } catch (e) {
+      if (!sendMissing(e)) throw e;
+      sendMissingUntil = Date.now() + SEND_RETRY_MS;
+      console.warn("⚠️ app_order_send غير موجودة في أودو بعد — الحفظ ثم الإرسال (حدّث sharqia_sales_app_pos)");
+    }
+  }
+  const o = await execKw(APP, save.method, args, save.kw);
+  try {
+    return { ...(await execKw(APP, "app_order_send_cashier", [req.appToken, o.id])), sent: true };
+  } catch (e) {
+    // حُفظ ولم يُرسل: يعود محفوظًا بسبب الرفض (send_error) فيعرف التطبيق رقمه، والضغطة التالية تعدّله لا تنشئ غيره
+    const err = e.status ? e : odooError(e);
+    if (err.auth) throw err;
+    return { ...o, sent: false, send_error: err.message };
+  }
+}
 r.post("/api/sales/pos-orders", run(async (req, res) => {
-  const { partner_id, lines, note, phone } = req.body || {};
-  res.json(await execKw(APP, "app_order_create", [req.appToken, num(partner_id) || false, orderLines(lines), note ? String(note) : false],
-    taxFreeKw(req.body || {}, phone ? { phone: String(phone) } : {})));
+  res.json(await saveOrder(req, 0));
 }));
 r.get("/api/sales/customers/:id/tourist", run(async (req, res) => {
   res.json(await execKw(APP, "app_tourist_check", [req.appToken, num(req.params.id)]));
@@ -651,10 +690,9 @@ r.get("/api/sales/pos-orders/:id/receipt", run(async (req, res) => {
   res.json(await execKw(APP, "app_order_receipt", [req.appToken, num(req.params.id)]));
 }));
 r.put("/api/sales/pos-orders/:id", run(async (req, res) => {
-  const { partner_id, lines, note, phone } = req.body || {};
-  res.json(await execKw(APP, "app_order_save", [req.appToken, num(req.params.id), orderLines(lines),
-    partner_id === undefined ? null : (num(partner_id) || false), note === undefined ? null : String(note || "")],
-    taxFreeKw(req.body || {}, phone === undefined ? {} : { phone: String(phone || "") })));
+  const id = num(req.params.id);
+  if (!id) throw badRequest("الطلب غير صحيح");
+  res.json(await saveOrder(req, id));
 }));
 // إجراءات الطلب: كل واحدٍ يقابل دالة في أودو تتحقّق من الصلاحية بنفسها
 const ORDER_ACTIONS = { open: "app_order_open", release: "app_order_release", receive: "app_order_receive",

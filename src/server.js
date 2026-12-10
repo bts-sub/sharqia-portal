@@ -14,7 +14,7 @@ import { fileURLToPath } from "url";
 import { config, warnConfig } from "./config.js";
 import { seedAdminIfEmpty } from "./lib/users.js";
 import { isTestMode } from "./lib/settings.js";
-import { testConnection } from "./lib/odooClient.js";
+import { testConnection, urgentLane } from "./lib/odooClient.js";
 import { maskCreds } from "./lib/odooCreds.js";
 import { AppError } from "./lib/errors.js";
 
@@ -103,6 +103,11 @@ app.use((req, res, next) => {
 });
 app.use(express.json({ limit: "30mb" }));   // يسمح بالمرفقات base64 — أوسع من سقف المرفقات نفسه (٢٤م) فلا يُردّ ملفٌّ كامل بخطأٍ غامض
 app.use(cookieParser());
+
+// الكتابة قبل القراءة عند أودو (odooClient): ما يجري في طلبٍ غير GET يخرج لأودو قبل القراءات المنتظرة، فلا يقف
+// «حفظ العميل» و«إرسال للكاشير» خلف تحديث القوائم من كل الجوالات. بعد قراءة الجسم (express.json) لا قبلها: سياقٌ
+// يبدأ قبلها يضيع في أحداث قراءة الطلب.
+app.use((req, res, next) => (req.method === "GET" || req.method === "HEAD" ? next() : urgentLane(next)));
 
 // سجل وصول مختصر: سطر واحد لكل طلب. بدونه لا يوجد أي أثر حين يقول موظف
 // «طلبي لم يصل». لا تُسجَّل أجسام الطلبات إطلاقًا (فيها base64 وكلمات مرور).

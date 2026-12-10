@@ -2,6 +2,7 @@
 // odooClient.js — عميل Odoo عبر JSON-RPC (/jsonrpc) مع كاش للـ uid
 //   بيانات الاتصال تأتي من odooCreds (الواجهة أولًا ثم .env). لا يُرسَل أي سرّ للفرونت.
 // ===========================================================================
+import { AsyncLocalStorage } from "node:async_hooks";
 import { getEffectiveCreds } from "./odooCreds.js";
 import { config } from "../config.js";
 
@@ -44,19 +45,35 @@ function describeNetError(e, url) {
 //    قائمة الطلبات بعد 3 إعادات). كان كلُّ طلبٍ يُعيد وحده والطلباتُ الجديدة تخرج في أثناء الحجب فتُطيله. الآن أوّلُ 429
 //    يوقف كلَّ ما يخرج لأودو (المبيعات وبوابة الموظفين) مهلةً واحدة، تطول إن ردّ 429 بعدها (1 ← 2 ← 4 ثوانٍ) وترجع
 //    لأوّلها مع أوّل ردٍّ سليم؛ والطلب يُعاد حتى 4 مرّات (نحو 11 ثانية) قبل أن يرى البائع «أودو مشغول».
+//
+// ⚠️ والكتابة قبل القراءة (3.171.0): «حفظ العميل» و«إرسال للكاشير» كانا ينتظران في الطابور نفسه خلف تحديث القوائم
+//    والعدّادات والصور من جوالات كل الفروع، والبائع واقفٌ على زرٍّ معلّق. ما يأتي من طلبٍ غير GET (urgentLane في
+//    server.js) يخرج قبل كل قراءةٍ منتظرة، والقراءة لا تأخذ آخر مكان (READ_CAP) فيبقى دائمًا مكانٌ لكتابةٍ تصل.
+//    العدد الكلي لا يزيد (ODOO_MAX_INFLIGHT)، فلا يزيد ما يحجبه أودو.
 const COOL_MS = [1000, 2000, 4000];
 const MAX_429_RETRIES = 4;
 let coolUntil = 0, coolStep = 0, coolSetAt = 0;
 const MAX_INFLIGHT = Math.max(1, Number(process.env.ODOO_MAX_INFLIGHT) || 4);
+const READ_CAP = MAX_INFLIGHT > 1 ? MAX_INFLIGHT - 1 : 1;
+const lane = new AsyncLocalStorage();
 let inflight = 0;
-const waiting = [];
+const urgentQ = [], readQ = [];
+// ما يجري داخلها (وما ينتظره من await) يخرج لأودو قبل القراءات المنتظرة
+export const urgentLane = (fn) => lane.run({ urgent: true }, fn);
+const isUrgent = () => !!lane.getStore()?.urgent;
+function pump() {
+  for (;;) {
+    if (urgentQ.length && inflight < MAX_INFLIGHT) { inflight++; urgentQ.shift()(); continue; }
+    if (readQ.length && inflight < READ_CAP) { inflight++; readQ.shift()(); continue; }
+    return;
+  }
+}
 function acquireSlot() {
-  if (inflight < MAX_INFLIGHT) { inflight++; return Promise.resolve(); }
-  return new Promise((ok) => waiting.push(ok));
+  return new Promise((ok) => { (isUrgent() ? urgentQ : readQ).push(ok); pump(); });
 }
 function releaseSlot() {
-  const next = waiting.shift();
-  if (next) next(); else inflight--;
+  inflight--;
+  pump();
 }
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 async function waitCool() {
