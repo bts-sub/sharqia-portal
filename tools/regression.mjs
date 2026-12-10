@@ -308,6 +308,30 @@ check('eos-qiwa', 'المدّةُ بطريقة قوى: يومُ النهاية �
     has(read('tools/eos-check.mjs') || '', '8005.56')],
 ]);
 
+// ⚠️ التحديثُ الذاتيُّ يُحرَس كلُّه: موظفٌ عالقٌ على نسخةٍ قديمة لا يشتكي
+//   من «التحديث»، بل من عيبٍ أُصلح سلفًا — فيُبحث عنه في الكود ولا يُوجد.
+check('self-update', 'التطبيقُ يُحدِّث نفسَه بلا مسحِ بياناتِ المتصفّح', [
+  ['ملفُّ التحديث موجودٌ ومحقون',
+    !!read('public/sq-update.js') && has(SERVER, '/sq-update.js?v=')],
+  ['ويُحقَن بعد الحزمة فيغلب تعريفَها',
+    has(SERVER, 'const indexHtml = withUpdate(')],
+  ['وتصعيدٌ لا محاولةٌ واحدة',
+    has(read('public/sq-update.js') || '', 'n >= 3 || k.indexOf("static-") !== 0')
+    && has(read('public/sq-update.js') || '', 'reg.unregister()')],
+  ['وعدّادٌ في localStorage لا في الجلسة',
+    has(read('public/sq-update.js') || '', 'localStorage.getItem(k)')
+    && !has(read('public/sq-update.js') || '', 'sessionStorage.getItem(TRY')],
+  ['وشريطٌ ظاهرٌ لمن لا يسكن',
+    has(read('public/sq-update.js') || '', 'يوجد تحديثٌ للتطبيق')],
+  ['وعاملُ الخدمة يُبلِّغ برقم البناء الطازج',
+    has(read('public/sw.js') || '', 'sq: "new-build"')],
+  ['والعاملُ يُفعَّل فورًا ويستولي على النوافذ',
+    has(read('public/sw.js') || '', 'self.skipWaiting()')
+    && has(read('public/sw.js') || '', 'self.clients.claim()')],
+  ['ورقمُ العامل من package.json لا بيدِ أحد',
+    has(SERVER, 'const VERSION = "v${config.version}"')],
+]);
+
 check('two-col', 'صفوفُ الحقلين لا تفيض على الشاشة الضيّقة', [
   ['فجوةٌ واضحةٌ والتفافٌ عند الضيق',
     countOf(BUNDLE, 'display:"flex",gap:12,flexWrap:"wrap"') >= 11],

@@ -32,6 +32,20 @@ function fetchT(req, ms) {
 }
 async function clearApiCache() { try { await caches.delete(APIDATA); } catch (e) {} }
 
+// ⚠️ معالجُ التنقّل يَخدم القشرةَ المحفوظةَ ويجلب الطازجةَ خلفَها، فالعاملُ
+// يرى النسخةَ الجديدةَ قبلَ الصفحةِ بفتحةٍ كاملة — وكانت الصفحةُ تبقى على
+// القديم حتى تُفتح مرّةً أخرى. فيُقرأ رقمُ البناء من القشرة الطازجة ويُبلَّغ
+// به كلُّ نافذة؛ وهي تقارنه برقمِها وتتصرّف (public/sq-update.js).
+async function announceBuild(res) {
+  try {
+    const txt = await res.text();
+    const m = txt.match(/window\.SQ_BUILD\s*=\s*"([^"]+)"/);
+    if (!m) return;
+    const wins = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const c of wins) c.postMessage({ sq: "new-build", v: m[1] });
+  } catch (e) {}
+}
+
 // ما يكفي لفتح التطبيق بلا شبكة
 const PRECACHE = [
   "/",
@@ -258,7 +272,10 @@ self.addEventListener("fetch", (e) => {
       const net = fetch(req).then(async (fresh) => {
         if (fresh && fresh.ok) {
           const cache = await caches.open(SHELL);
-          await cache.put("/", fresh.clone());
+          const forCache = fresh.clone();
+          const forBuild = fresh.clone();
+          await cache.put("/", forCache);
+          announceBuild(forBuild);
         }
         return fresh;
       }).catch(() => null);

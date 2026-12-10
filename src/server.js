@@ -365,6 +365,15 @@ if (fs.existsSync(frontendPath)) {
   const withEos = (src) => src.includes("/eos-entry.js") ? src
     : src.replace("</body>",
       `<script src="/eos-entry.js?v=${config.version}" defer></script></body>`);
+
+  // ⚠️ تحديثُ التطبيق نفسِه. في الحزمة منطقٌ يكتفي بمحاولةٍ واحدة، وإن
+  // خدَمه عاملُ الخدمة القشرةَ المحفوظةَ بقي صاحبُ الجهاز على نسخةٍ قديمة
+  // ولا علاجَ إلّا مسحُ بياناتِ المتصفّح بيده — وقد وقع على الآيفون.
+  // وهذا الملفّ يستبدل تلك الدالّةَ بتصعيدٍ ثلاثيٍّ وشريطٍ ظاهر، ويُحقَن
+  // بعد الحزمة فيغلب تعريفَها. والتفصيلُ في public/sq-update.js.
+  const withUpdate = (src) => src.includes("/sq-update.js") ? src
+    : src.replace("</body>",
+      `<script src="/sq-update.js?v=${config.version}" defer></script></body>`);
   // ⚠️ وأرقامُ الكاشِ اليدويّة تتبع النسخةَ أيضًا. كانت `?v=2` ثابتةً بيدٍ
   // في وسم كلِّ سكربت، فتعديلُ `push.js` أو `i18n.js` لا يبلغ الأجهزةَ حتى
   // يُبدَّل الرقمُ معه — ونسيانُه لا يشتكي، يبقى الموظفُ على السكربت القديم
@@ -372,8 +381,8 @@ if (fs.existsSync(frontendPath)) {
   const bust = (src) => src.replace(
     /(src="\/(?:viewer|chpw|push|live|i18n)\.js)\?v=[^"]*"/g,
     `$1?v=${config.version}"`);
-  const indexHtml = withDateFit(withEos(withWipe(withWide(
-    withNavUrl(withSchedule(bust(stamp(fs.readFileSync(frontendPath, "utf8")))))))));
+  const indexHtml = withUpdate(withDateFit(withEos(withWipe(withWide(
+    withNavUrl(withSchedule(bust(stamp(fs.readFileSync(frontendPath, "utf8"))))))))));
   const swSource = stamp(fs.readFileSync(path.join(publicDir, "sw.js"), "utf8"));
   console.log(`📦 نسخة التطبيق المنشورة: ${config.version}`);
 
