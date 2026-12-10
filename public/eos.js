@@ -12,7 +12,7 @@
   // ══ الحساب ═══════════════════════════════════════════════════════════
   // يُصدَّر على window ليُفحص آليًّا بالأمثلة المعروفة (tools/eos-check.mjs).
 
-  /** فرقٌ تقويميٌّ بالسنوات والشهور والأيام — للعرض لا للحساب. */
+  /** فرقٌ تقويميٌّ بالسنوات والشهور والأيام بين تاريخين. */
   function diffYMD(a, b) {
     var y = b.getFullYear() - a.getFullYear();
     var m = b.getMonth() - a.getMonth();
@@ -26,10 +26,54 @@
   }
 
   /**
+   * مدّةُ الخدمة كما تحسبها «قوى»: يومُ النهاية داخلٌ في المدّة، فالفرقُ
+   * يُقاس إلى اليوم الذي يليه.
+   * مثال: من ٢٠٢٢-١٢-٠١ إلى ٢٠٢٦-١٢-٠١ ⇒ ٤ سنواتٍ و٠ شهرٍ ويومٌ واحد.
+   * ⚠️ وهذه هي المدّةُ المعتمدةُ للعرض وللحساب كليهما — لا واحدةٌ للعرض
+   *    وأخرى للحساب، فافتراقُهما هو الذي أخرج فرقًا عن قوى أوّلَ مرّة.
+   */
+  function serviceYMD(a, b) {
+    if (b < a) return { y: 0, m: 0, d: 0 };
+    return diffYMD(a, new Date(b.getFullYear(), b.getMonth(), b.getDate() + 1));
+  }
+
+  /**
+   * السنواتُ العشريّةُ من المدّة — طريقةُ «قوى»:
+   *   سنواتٌ كاملة + شهور ÷ ١٢ + أيّام ÷ ٣٦٠
+   * ⚠️ لا تُقسَم الأيّامُ كلُّها على ٣٦٥: تلك تُخرج فرقًا عن قوى (٨٠٠٥.٤٨
+   *    بدل ٨٠٠٥.٥٦ في مثالِ أربعِ سنواتٍ ويومٍ بأجر ٤٠٠٠).
+   */
+  function yearsFromYMD(t) {
+    return t.y + t.m / 12 + t.d / 360;
+  }
+
+  /** الصيغةُ العربيّةُ للعدد: ١ · ٢ · ٣-١٠ · ما بعدها. */
+  function arUnit(n, forms) {
+    n = Math.abs(n);
+    if (n === 2) return forms[1];
+    if (n >= 3 && n <= 10) return forms[2];
+    if (n > 10) return forms[3];
+    return forms[0];
+  }
+  var YEAR_FORMS = ["سنة", "سنتان", "سنوات", "سنة"];
+  var MONTH_FORMS = ["شهر", "شهران", "أشهر", "شهرًا"];
+  var DAY_FORMS = ["يوم", "يومان", "أيّام", "يومًا"];
+
+  /** عددٌ ومعدودُه. والمثنّى بلا رقم: «يومان» لا «٢ يومان». */
+  function countText(n, forms, shown) {
+    if (n === 2) return forms[1];
+    return (shown || String(n)) + " " + arUnit(n, forms);
+  }
+
+  /** «٤ سنوات و٠ شهر و١ يوم» — من المدّةِ نفسِها لا من حسابٍ ثانٍ. */
+  function durText(t) {
+    return countText(t.y, YEAR_FORMS) + " و" + countText(t.m, MONTH_FORMS)
+      + " و" + countText(t.d, DAY_FORMS);
+  }
+
+  /**
    * المادة ٨٤: نصفُ أجرِ شهرٍ عن كلِّ سنةٍ من الخمس الأُوَل، وأجرُ شهرٍ
-   * كاملٍ عمّا بعدها. وأجزاءُ السنة بنسبتها.
-   * ⚠️ والقسمةُ على ٣٦٥ لا على عددِ أيّامِ السنة الفعليّ: هكذا يُحسب في
-   *    النظام، وإقحامُ السنةِ الكبيسة يُخرج فروقًا لا يعرفها الموظف.
+   * كاملٍ عمّا بعدها. وأجزاءُ السنة بنسبتها — والنسبةُ من yearsFromYMD.
    */
   function article84(years, wage) {
     var f5 = Math.min(years, 5) * 0.5 * wage;
@@ -60,19 +104,24 @@
   function computeEos(fromISO, toISO, wage, reason) {
     var a = new Date(fromISO + "T00:00:00");
     var b = new Date(toISO + "T00:00:00");
-    var days = Math.max(0, Math.round((b - a) / 86400000));
-    var years = days / 365;
+    var ymd = serviceYMD(a, b);
+    // يومُ النهاية محسوبٌ هنا أيضًا، فالعددُ يطابق المدّةَ المعروضة.
+    var days = b < a ? 0 : Math.round((b - a) / 86400000) + 1;
+    var years = yearsFromYMD(ymd);
     var w = Number(wage) || 0;
     var art = article84(years, w);
     var rate = entitlement(reason, years);
     return {
-      days: days, years: years, ymd: diffYMD(a, b),
+      days: days, years: years, ymd: ymd, durText: durText(ymd),
       first5: art.first5, after5: art.after5, full: art.full,
       rate: rate, due: art.full * rate,
     };
   }
 
-  window.SQ_EOS = { computeEos: computeEos, article84: article84, entitlement: entitlement };
+  window.SQ_EOS = {
+    computeEos: computeEos, article84: article84, entitlement: entitlement,
+    serviceYMD: serviceYMD, yearsFromYMD: yearsFromYMD, durText: durText,
+  };
 
   // ══ الشاشة ═══════════════════════════════════════════════════════════
   if (typeof document === "undefined" || !document.getElementById) return;
@@ -153,8 +202,8 @@
       el("div", { class: "lbl" }, ["المبلغ المستحق التقديري"]),
       el("div", { class: "amt" }, [money(r.due) + " ريال"]),
       el("div", { class: "sub" }, [
-        "مدّة الخدمة: " + r.ymd.y + " سنة و" + r.ymd.m + " شهرًا و" + r.ymd.d + " يومًا"
-        + " (" + money(r.days) + " يومًا)",
+        "مدّة الخدمة: " + r.durText
+        + " (" + countText(r.days, DAY_FORMS, money(r.days)) + ")",
       ]),
     ]));
 
@@ -162,7 +211,7 @@
     //   رفعُه. والموظفُ يسأل «كم لي؟» لا «كيف حُسبت؟» — والتفصيلُ عند
     //   الموارد البشرية إن نُوزع.
     var rows = [
-      ["مدّة الخدمة", r.ymd.y + " سنة و" + r.ymd.m + " شهرًا و" + r.ymd.d + " يومًا"],
+      ["مدّة الخدمة", r.durText],
       ["نسبةُ الاستحقاق حسب السبب", pct + "%"],
       ["المبلغ المستحق", money(r.due) + " ريال"],
     ];
@@ -184,7 +233,8 @@
     });
     out.appendChild(tbl);
     out.appendChild(el("div", { class: "note" }, [
-      "الحساب تقديري حسب نظام العمل، والمبلغ النهائي تحدّده الموارد البشرية.",
+      "الحساب تقديري حسب نظام العمل، بطريقة قوى: مدّة الخدمة تشمل يوم "
+      + "النهاية، والشهر ٣٠ يومًا. والمبلغ النهائي تحدّده الموارد البشرية.",
     ]));
   }
 
