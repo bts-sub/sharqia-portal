@@ -28,6 +28,18 @@ import { badRequest, notFound, forbidden } from "../lib/errors.js";
 const router = Router();
 router.use(requireAuth);
 
+// ⚠️ قواعدُ العمل تُردّ ٤٠٠ لا ٥٠٠: «لديك طلبٌ يتداخل»، و«الاضطرارية ليومها»،
+// و«الاعتماد من داخل الموقع» — هذه رسائلُ للموظف لا أعطالُ خادم. وكانت تخرج
+// ٥٠٠، فتختلط في السجلّ بالأعطال الحقيقية ويقرؤها التطبيقُ فشلًا غامضًا.
+// وما كان عطلَ اتصالٍ بأودو يبقى ٥٠٠ كما هو — فلا يضيع إنذارُه.
+const TRANSPORT = /ECONN|ETIMEDOUT|EAI_AGAIN|socket hang up|fetch failed|timeout|getaddrinfo|502|503|504|429/i;
+function ruleError(e) {
+  if (!e || e.status) return e;
+  const msg = String(e.message || "");
+  if (!msg || TRANSPORT.test(msg)) return e;
+  return badRequest(msg);
+}
+
 // عند اكتمال طلب إجازة: أنشئ hr.leave في Odoo (مزامنة النتيجة)
 async function syncToOdoo(reqObj, user) {
   if (reqObj.category === "leave" && reqObj.extra?.from && reqObj.extra?.to) {
@@ -108,7 +120,7 @@ router.post("/requests", async (req, res, next) => {
     }
     const created = wf.createRequest({ user: req.user, payload: { ...p, idempotencyKey: undefined } });
     res.status(201).json({ odooId: created.id, ...created });
-  } catch (e) { next(e); }
+  } catch (e) { next(ruleError(e)); }
 });
 
 // أدوار مسموح لها بالاعتماد
@@ -298,7 +310,7 @@ router.post("/requests/:id/approve", async (req, res, next) => {
       onSyncToOdoo: (obj) => syncToOdoo(obj, req.user),
     });
     res.json(r);
-  } catch (e) { next(e); }
+  } catch (e) { next(ruleError(e)); }
 });
 
 // ردّ المرافق في مهمّة عمل، أو ردّ مديره على انتدابه. الطرف يُستنتج من

@@ -98,26 +98,59 @@ function findSnapshot(token) {
 }
 
 // ── بيانات البطاقة للتطبيق (يتطلب جلسة) ──
+//
+// ⚠️ تُبنى مرّةً وتُخدَم من الذاكرة: كلُّ فتحةٍ للرئيسية كانت تنادي أودو
+//   (employee.me) ثمّ تُولّد رمزَين QR — وأودو يردّ 429 أحيانًا فيتأخّر
+//   الباركود ثوانيَ، والموظف يرى مكانه فراغًا. والبطاقةُ لا تتبدّل في
+//   الدقيقة: اسمٌ ومسمًّى وهاتفٌ ورابطُ مشاركةٍ ثابت.
+//
+// ⚠️ والتجديدُ في الخلفية لا أمام الموظف: بعد انقضاء المهلة تُعاد البطاقةُ
+//   المحفوظة فورًا ويُبنى الجديدُ خلفَها، فيصل في الفتحة التالية. فلا
+//   ينتظر أحدٌ أودو مرّتين.
+const cardCache = new Map();          // userId → { at, body, building }
+const CARD_TTL = 10 * 60 * 1000;
+
+async function buildCard(req) {
+  let emp = {};
+  try {
+    const r = await runAction("employee.me", {}, { user: req.user });
+    emp = r?.data || {};
+  } catch { /* fallback إلى بيانات الجلسة */ }
+  const card = shareableCard(emp, req.user);
+  const token = shareToken(req.user.id);
+  const url = `${baseUrl(req)}/c/${token}`;
+  const vcfUrl = `/c/${token}/vcf`;
+  upsertSnapshot(token, req.user.id, card);
+
+  const opt = { margin: 1, errorCorrectionLevel: "M", color: { dark: "#111111", light: "#00000000" } };
+  const [vcardQr, linkQr] = await Promise.all([
+    QRCode.toString(buildVcard(card, url), { ...opt, type: "svg" }),
+    QRCode.toString(url, { ...opt, type: "svg" }),
+  ]);
+  return { card, token, url, vcfUrl, vcardQr: respSvg(vcardQr), linkQr: respSvg(linkQr) };
+}
+
+function refreshCard(req, key) {
+  const hit = cardCache.get(key);
+  if (hit?.building) return;
+  if (hit) hit.building = true;
+  buildCard(req)
+    .then((body) => cardCache.set(key, { at: Date.now(), body }))
+    .catch(() => { const h = cardCache.get(key); if (h) h.building = false; });
+}
+
 router.get("/api/me/card", requireAuth, async (req, res, next) => {
   try {
-    let emp = {};
-    try {
-      const r = await runAction("employee.me", {}, { user: req.user });
-      emp = r?.data || {};
-    } catch { /* fallback إلى بيانات الجلسة */ }
-    const card = shareableCard(emp, req.user);
-    const token = shareToken(req.user.id);
-    const url = `${baseUrl(req)}/c/${token}`;
-    const vcfUrl = `/c/${token}/vcf`;
-    upsertSnapshot(token, req.user.id, card);
-
-    const opt = { margin: 1, errorCorrectionLevel: "M", color: { dark: "#111111", light: "#00000000" } };
-    const [vcardQr, linkQr] = await Promise.all([
-      QRCode.toString(buildVcard(card, url), { ...opt, type: "svg" }),
-      QRCode.toString(url, { ...opt, type: "svg" }),
-    ]);
+    const key = req.user.id;
+    const hit = cardCache.get(key);
     res.set("Cache-Control", "private, no-store");
-    res.json({ card, token, url, vcfUrl, vcardQr: respSvg(vcardQr), linkQr: respSvg(linkQr) });
+    if (hit?.body) {
+      if (Date.now() - hit.at > CARD_TTL) refreshCard(req, key);
+      return res.json(hit.body);
+    }
+    const body = await buildCard(req);
+    cardCache.set(key, { at: Date.now(), body });
+    res.json(body);
   } catch (e) { next(e); }
 });
 

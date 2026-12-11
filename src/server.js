@@ -379,6 +379,14 @@ if (fs.existsSync(frontendPath)) {
   const withUpdate = (src) => src.includes("/sq-update.js") ? src
     : src.replace("</body>",
       `<script src="/sq-update.js?v=${config.version}" defer></script></body>`);
+
+  // ⚠️ الطلبُ يُرفع فيظهر في «طلباتي» في الحال: قائمةُ الطلبات تُقرأ من
+  // مخزونِ إقلاعٍ عمرُه يومٌ كامل، ولا يُحدَّث إلّا عند تركيب الشاشة —
+  // فكان الموظف يرفع طلبًا ولا يراه حتى يُغلق التطبيق ويفتحه.
+  // والتفصيلُ في public/sq-fresh.js.
+  const withFresh = (src) => src.includes("/sq-fresh.js") ? src
+    : src.replace("</body>",
+      `<script src="/sq-fresh.js?v=${config.version}" defer></script></body>`);
   // ⚠️ وأرقامُ الكاشِ اليدويّة تتبع النسخةَ أيضًا. كانت `?v=2` ثابتةً بيدٍ
   // في وسم كلِّ سكربت، فتعديلُ `push.js` أو `i18n.js` لا يبلغ الأجهزةَ حتى
   // يُبدَّل الرقمُ معه — ونسيانُه لا يشتكي، يبقى الموظفُ على السكربت القديم
@@ -386,8 +394,8 @@ if (fs.existsSync(frontendPath)) {
   const bust = (src) => src.replace(
     /(src="\/(?:viewer|chpw|push|live|i18n)\.js)\?v=[^"]*"/g,
     `$1?v=${config.version}"`);
-  const indexHtml = withUpdate(withDateFit(withEos(withWipe(withWide(
-    withNavUrl(withSchedule(bust(stamp(fs.readFileSync(frontendPath, "utf8"))))))))));
+  const indexHtml = withFresh(withUpdate(withDateFit(withEos(withWipe(withWide(
+    withNavUrl(withSchedule(bust(stamp(fs.readFileSync(frontendPath, "utf8")))))))))));
   const swSource = stamp(fs.readFileSync(path.join(publicDir, "sw.js"), "utf8"));
   console.log(`📦 نسخة التطبيق المنشورة: ${config.version}`);
 

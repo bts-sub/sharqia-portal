@@ -210,9 +210,14 @@
   // ══ إيقاظُ الفحص ══════════════════════════════════════════════════════
   function wake() {
     if (document.visibilityState !== "visible") return;
+    // ⚠️ يُعاد وعدُ update() ولا يُترك: `.then(r => r.update())` بلا return
+    //    يُسقط رفضَ الوعد خارج السلسلة، فيصل الخادمَ بلاغُ
+    //    «unhandledrejection: newestWorker is null» من كلّ جهاز — رآه سجلُّ
+    //    العميل على آيباد مرارًا. وسفاري يرفضها حين لا يجد عاملًا جديدًا.
     try {
       navigator.serviceWorker && navigator.serviceWorker.getRegistration()
-        .then(function (r) { r && r.update(); }).catch(function () {});
+        .then(function (r) { return r && r.update(); })
+        .catch(function () {});
     } catch (e) {}
     check();
   }
