@@ -128,14 +128,18 @@
   var root = document.getElementById("app");
   if (!root) return;
 
+  // ⚠️ بلا أرقام موادّ في الأسماء: الموظف يعرف سببَه ولا يعرف رقمَ مادّته،
+  //    ورقمٌ في قائمةٍ يجعله يتردّد في اختيار ما يخصّه. والحسابُ خلفَها كما
+  //    هو — «فصل بسبب مخالفة» هو المادة ٨٠ بلا مكافأة.
+  // ⚠️ و«قوّة قاهرة» أُسقطت من القائمة بطلب المالك، ومفتاحُها باقٍ في
+  //    entitlement لطلباتٍ قديمةٍ أو فحصٍ يناديه.
   var REASONS = [
     ["expiry", "انتهاء مدّة العقد"],
     ["employer", "إنهاء من صاحب العمل"],
     ["resign", "استقالة"],
     ["mutual", "اتفاق الطرفين"],
-    ["force", "قوّة قاهرة (المادة ٨٧)"],
-    ["art87w", "إنهاء العاملة للعقد خلال ٦ أشهرٍ من الزواج أو ٣ من الولادة"],
-    ["art80", "فسخٌ بموجب المادة ٨٠"],
+    ["art87w", "إنهاء العاملة للعقد بسبب الزواج أو الولادة"],
+    ["art80", "فصل بسبب مخالفة"],
   ];
 
   var money = function (n) {
@@ -216,14 +220,14 @@
       ["المبلغ المستحق", money(r.due) + " ريال"],
     ];
     if (state.reason === "resign") {
-      rows.push(["قاعدةُ الاستقالة (المادة ٨٥)",
+      rows.push(["قاعدةُ الاستقالة",
         r.years < 2 ? "أقلّ من سنتين — لا مكافأة"
           : r.years < 5 ? "من سنتين لأقلّ من خمس — الثلث"
             : r.years < 10 ? "من خمسٍ لأقلّ من عشر — الثلثان" : "عشرٌ فأكثر — كاملة"]);
     }
-    if (state.reason === "art80") rows.push(["المادة ٨٠", "فسخٌ بلا مكافأة"]);
+    if (state.reason === "art80") rows.push(["فصل بسبب مخالفة", "لا تُصرَف مكافأة"]);
     if (state.reason === "force" || state.reason === "art87w")
-      rows.push(["المادة ٨٧", "مكافأةٌ كاملة"]);
+      rows.push(["الاستحقاق", "مكافأةٌ كاملة"]);
 
     var tbl = el("div", { class: "card" }, [el("div", { class: "ttl" }, ["الخلاصة"])]);
     rows.forEach(function (x) {
@@ -265,8 +269,18 @@
   }));
   reasonSel.addEventListener("change", function () { state.reason = reasonSel.value; render(); });
 
+  // ⚠️ داخل الطبقة لا عنوانَ كبيرًا هنا: رأسُ الطبقة يحمله (سهمُ رجوعٍ
+  //    و«إنهاء الخدمة»)، وعنوانان فوق بعضهما يُقرآن شاشتين. والسطرُ
+  //    التحذيريُّ يبقى — هو إقرارٌ لا زينة.
+  var EMBED = (function () {
+    try { return new URLSearchParams(location.search).get("embed") === "1"; }
+    catch (e) { return false; }
+  })();
+
   root.appendChild(el("div", { class: "wrap" }, [
-    el("div", { class: "head" }, [
+    el("div", { class: "head" }, EMBED ? [
+      el("div", { class: "h2" }, ["حسابٌ داخل التطبيق — لا يُرسَل طلبٌ ولا تُحفظ بيانات."]),
+    ] : [
       el("div", { class: "h1" }, ["حاسبة مكافأة نهاية الخدمة"]),
       el("div", { class: "h2" }, ["حسابٌ داخل التطبيق — لا يُرسَل طلبٌ ولا تُحفظ بيانات."]),
     ]),
@@ -295,6 +309,72 @@
       })
       .catch(function () { /* الحاسبةُ تعمل بلا شبكة — يكتب التاريخَ بيده */ });
   } catch (e) { /* كذلك */ }
+
+  // ══ رأسُ الطبقة ═══════════════════════════════════════════════════════
+  // ⚠️ رأسٌ واحد: سهمُ رجوعٍ وعنوان «إنهاء الخدمة». وكان رأسان — رأسُ
+  //    الشاشة في التطبيق وفوقه زرُّ «رجوع» من الطبقة — ويظهر بينهما شريطٌ
+  //    من القائمة تحتها فتبدو بطاقةٌ صفراءُ مقصوصةٌ راكبةً على ما تحتها.
+  //
+  // ⚠️ ويُصلَح من هنا لا من eos-entry.js وحدَه: المدخلُ يُحمَّل بعنوانٍ يحمل
+  //    رقمَ النسخة ويُخزَّن أربعَ ساعات، فمن فتح الحاسبةَ قبل النشر يبقى على
+  //    مدخلٍ قديمٍ يرسم «رجوع». والصفحةُ من أصلِ التطبيق نفسِه، فتُصلح رأسَ
+  //    حاضنتها مهما كان عمرُه.
+  function hostFix() {
+    if (!EMBED) return;
+    var pd, ov;
+    try {
+      pd = window.parent && window.parent.document;
+      if (!pd || pd === document) return;
+      ov = pd.getElementById("sq-eos-overlay");
+      if (!ov) return;
+    } catch (e) { return; }
+
+    // الطبقةُ تبدأ من تحت الشريط العلويّ مباشرةً — لا شريطَ يظهر تحتها.
+    try {
+      var all = pd.body.getElementsByTagName("div"), bar = null, i, n, s, rc;
+      for (i = 0; i < all.length; i++) {
+        n = all[i];
+        if (n.offsetHeight < 40 || n.offsetHeight > 160) continue;
+        if (n.textContent.indexOf("مرحبًا بك") < 0) continue;
+        s = pd.defaultView.getComputedStyle(n);
+        if (s.position !== "sticky" && s.position !== "fixed") continue;
+        rc = n.getBoundingClientRect();
+        if (rc.top < -1 || rc.top > 2 || rc.width < 120) continue;
+        bar = n; break;
+      }
+      if (bar) ov.style.top = Math.max(0, Math.round(bar.getBoundingClientRect().bottom)) + "px";
+    } catch (e) { /* يبقى ما قاسه المدخل */ }
+
+    var row = ov.firstElementChild;
+    if (!row || row.tagName !== "DIV") return;
+    while (row.firstChild) row.removeChild(row.firstChild);
+    row.style.cssText = "display:flex;align-items:center;gap:12px;padding:14px 16px;"
+      + "border-bottom:1px solid rgba(128,128,128,.22);flex-shrink:0";
+
+    var back = pd.createElement("button");
+    back.type = "button";
+    back.setAttribute("aria-label", "رجوع");
+    back.textContent = "›";                 // سهمٌ إلى اليمين — رجوعُ العربية
+    back.style.cssText = "width:36px;height:36px;border-radius:12px;cursor:pointer;"
+      + "border:none;background:rgba(128,128,128,.14);color:inherit;font-size:20px;"
+      + "line-height:1;font-family:inherit;display:flex;align-items:center;"
+      + "justify-content:center;flex:0 0 auto";
+    back.addEventListener("click", function () {
+      try {
+        ov.remove();
+        pd.body.style.overflow = pd.body.__sqEosOvf || "";
+      } catch (e) { /* لا يضرّ */ }
+    });
+
+    var ttl = pd.createElement("div");
+    ttl.textContent = "إنهاء الخدمة";
+    ttl.style.cssText = "font-size:17px;font-weight:800;flex:1;min-width:0;"
+      + "font-family:inherit";
+
+    row.appendChild(back);
+    row.appendChild(ttl);
+  }
+  try { hostFix(); } catch (e) { /* الحاسبةُ تعمل بلا رأسٍ مصلَّح */ }
 
   render();
 })();

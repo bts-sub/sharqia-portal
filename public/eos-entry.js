@@ -82,17 +82,26 @@
         : ";left:0;right:0")
       + ";display:flex;flex-direction:column";
 
+    // ⚠️ رأسٌ واحدٌ كرؤوس التطبيق: سهمُ رجوعٍ وعنوان. وكان زرَّ «رجوع»
+    //    وحدَه، فيصير في الشاشة رأسان — رأسُ «إنهاء الخدمة» من التطبيق
+    //    وزرٌّ آخرُ تحته.
     var topRow = document.createElement("div");
-    topRow.style.cssText = "display:flex;align-items:center;gap:10px;padding:10px 14px;"
-      + "border-bottom:1px solid rgba(128,128,128,.25);flex-shrink:0";
+    topRow.style.cssText = "display:flex;align-items:center;gap:12px;padding:14px 16px;"
+      + "border-bottom:1px solid rgba(128,128,128,.22);flex-shrink:0";
     var back = document.createElement("button");
-    back.textContent = "رجوع";
-    back.setAttribute("aria-label", "إغلاق الحاسبة");
-    back.style.cssText = "padding:7px 14px;border-radius:10px;cursor:pointer;font-weight:800;"
-      + "font-size:12.5px;border:1px solid rgba(128,128,128,.35);background:transparent;"
-      + "color:inherit;font-family:inherit";
+    back.type = "button";
+    back.textContent = "›";                 // سهمٌ إلى اليمين — رجوعُ العربية
+    back.setAttribute("aria-label", "رجوع");
+    back.style.cssText = "width:36px;height:36px;border-radius:12px;cursor:pointer;"
+      + "border:none;background:rgba(128,128,128,.14);color:inherit;font-size:20px;"
+      + "line-height:1;font-family:inherit;display:flex;align-items:center;"
+      + "justify-content:center;flex:0 0 auto";
     back.addEventListener("click", closeEos);
+    var ttl = document.createElement("div");
+    ttl.textContent = "إنهاء الخدمة";
+    ttl.style.cssText = "font-size:17px;font-weight:800;flex:1;min-width:0";
     topRow.appendChild(back);
+    topRow.appendChild(ttl);
 
     var fr = document.createElement("iframe");
     fr.src = "/eos?embed=1&theme=" + themeOf();
