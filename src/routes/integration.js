@@ -7,6 +7,7 @@ import { Router } from "express";
 import { requireIntegrationToken } from "../middleware/integrationAuth.js";
 import { upsertFromOdoo, updateByLogin, setPassword, findByLogin } from "../lib/users.js";
 import { insert, readAll } from "../lib/store.js";
+import { dropUser } from "../lib/homeCache.js";
 import { sendToUser } from "../lib/push.js";
 import { sendWhatsApp } from "../lib/whatsapp.js";
 import { badRequest, notFound, unauthorized } from "../lib/errors.js";
@@ -79,6 +80,7 @@ router.post("/integration/notifications", (req, res, next) => {
       const twin = readAll("notifs").find((n) => n.nid === Number(nid));
       if (twin) return res.json({ ok: true, id: twin.id, duplicate: true });
     }
+    dropUser(user.id);
     const notif = insert("notifs", {
       ...(nid ? { nid: Number(nid) } : {}),
       id: Date.now() + Math.floor(Math.random() * 1000),

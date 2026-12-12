@@ -12,6 +12,7 @@
 import { Router } from "express";
 import { requireAuth } from "../middleware/auth.js";
 import * as wf from "../lib/workflow.js";
+import { dropUser } from "../lib/homeCache.js";
 import { runAction, flowFor, producesLetter, managerStageIsVacant, stageRoleIsVacant, ownsStageByDepartment, isLineManagerOf, approveCategoriesFor, SIGN_ON_EMPLOYEE_STAGE } from "../odooActions.js";
 
 // أسماءُ أبواب الطلبات — بالرموز نفسها التي في أودو، لتخرج الرسالةُ بما
@@ -116,6 +117,8 @@ router.post("/requests", async (req, res, next) => {
     if (!isTestMode()) {
       await assertProfileComplete(req.user, p);
       const { data } = await runAction("request.create", p, { user: req.user });
+      // كتابةٌ نجحت: لا يُردّ لصاحبها خزنُ إقلاعٍ أقدمُ منها.
+      dropUser(req.user?.id);
       return res.status(201).json({ odooId: data.odooId, ...data });
     }
     const created = wf.createRequest({ user: req.user, payload: { ...p, idempotencyKey: undefined } });
@@ -303,6 +306,7 @@ router.post("/requests/:id/approve", async (req, res, next) => {
         id: Number(req.params.id),
         lat: req.body?.lat, lng: req.body?.lng, accuracy: req.body?.accuracy,
       }, { user: req.user });
+      dropUser(req.user?.id);
       return res.json(data);
     }
     const r = await wf.approveRequest({

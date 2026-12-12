@@ -5,6 +5,7 @@
 //   عند بلوغ الطلب مرحلة "done" لبعض الأنواع، يُزامَن للنتيجة إلى Odoo (hook).
 // ===========================================================================
 import { readAll, writeAll, insert, updateById, findById } from "./store.js";
+import { dropUser } from "./homeCache.js";
 
 // مسارات الموافقة و SLA حسب التصنيف (مطابقة للواجهة)
 export const FLOW = {
@@ -87,6 +88,9 @@ function nextId() {
 function notify(userId, notif) {
   const n = { id: Date.now() + Math.floor(Math.random() * 1000), read: false, at: new Date().toISOString(), ...notif };
   insert("notifs", { ...n, userId });
+  // ⚠️ ومَن وصله إشعارٌ لا يُردّ له خزنُ إقلاعٍ أقدمُ منه: المديرُ يُشعَر
+  //    بطلب موظفه، فلولا هذا ظهر الإشعارُ وبقيت «طلبات فريقي» كما كانت.
+  try { dropUser(userId); } catch (e) { /* الخزنُ ليس شرطًا للإشعار */ }
   return n;
 }
 

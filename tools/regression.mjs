@@ -367,6 +367,16 @@ check('home-partial', 'العطلُ لا يُعرَض كأنّه «لا شيء»
   ['ونداءُ الإشعارات لا يسأل أودو في كلِّ دورة',
     has(read('src/routes/notifications.js') || '', 'const leaveCache = new Map()')
     && has(read('src/routes/notifications.js') || '', 'async function leaveNow(')],
+  // ⚠️ ثمّ تبيّن أنّ الفراغ يقع بلا عطل: إقلاعُ المدير ١٦–٣٣ ثانية ومهلةُ
+  //   المتصفّح ٤٥، فالإقلاعُ يُلغى وتبقى الشاشةُ على مخزونها الفارغ.
+  ['والطازجُ يُردّ بلا انتظارِ أودو ويُجدَّد في الخلفية',
+    has(read('src/lib/homeCache.js') || '', 'const FRESH_MS = 45 * 1000')
+    && has(read('src/lib/homeCache.js') || '', 'export function refreshSoon(')
+    && has(read('src/routes/home.js') || '', 'refreshSoon(key, fn)')],
+  ['وكلُّ كتابةٍ أو إشعارٍ يُبطل خزنَ صاحبه',
+    has(read('src/lib/workflow.js') || '', 'dropUser(userId)')
+    && has(read('src/routes/requests.js') || '', 'dropUser(req.user?.id)')
+    && has(read('src/routes/integration.js') || '', 'dropUser(user.id)')],
 ]);
 
 // بطاقةُ الموظف تُخدَم من الذاكرة: كانت كلُّ فتحةٍ تنادي أودو ثمّ تولّد QR.
