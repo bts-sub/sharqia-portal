@@ -20,6 +20,7 @@
 #    الـreload، والروابطُ الثلاثة بعده — ولو سقط أحدُها رجعنا في ثانية.
 # ===========================================================================
 set -u
+FORCE=${FORCE:-}                    # FORCE=1 يُعيد إنشاء الحاوية ولو لم تتغيّر الصورة
 
 CONF=/etc/nginx/sites-available/hr.sharqiaa-tech.net
 APP=https://hr.sharqiaa-tech.net
@@ -66,7 +67,7 @@ wait_ok() {                         # wait_ok <port>
 }
 wait_warm() {                       # wait_warm <container> — تسخينُ الخزن
   for i in $(seq 1 90); do
-    local n; n=$(docker logs "$1" 2>&1 | grep -c "تسخينُ إقلاع")
+    local n; n=$(docker logs --since 3m "$1" 2>&1 | grep -c "تسخينُ إقلاع")
     [ "$n" -ge 3 ] && { say "🔥 سُخِّن $n إقلاعًا بعد ${i}ث"; return 0; }
     sleep 1
   done
@@ -92,7 +93,7 @@ say "٢) تحويلُ الزوّار إلى المؤقّتة"
 flip "$TMP_PORT" || { docker rm -f "$NAME" >/dev/null; exit 1; }
 
 say "٣) إعادةُ بناء حاوية compose على $LIVE_PORT"
-(cd "$REPO" && docker compose up -d portal >/dev/null 2>&1)
+(cd "$REPO" && docker compose up -d ${FORCE:+--force-recreate} portal >/dev/null 2>&1)
 if ! wait_ok "$LIVE_PORT"; then
   say "✗ الأصليّة لم تجهز — الزوّارُ باقون على المؤقّتة (لا انقطاع)"; exit 1
 fi
