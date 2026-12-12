@@ -25,9 +25,25 @@ const noticeKey = (data) => `on-leave:${data.from}:${data.to}`;
 const noticeIsRead = (userId, key) =>
   readAll("noticeReads").some((r) => r.userId === userId && r.key === key);
 
+// ⚠️ «هل أنا في إجازةٍ الآن؟» كان يُقرأ من أودو في كلِّ دورةِ إشعاراتٍ —
+//    أي كلَّ دقيقتين لكلِّ جهازٍ مفتوح. والجوابُ لا يتغيّر إلّا بتغيُّر اليوم
+//    أو باعتماد إجازة. وهذا من روافد ردود 429 التي أفرغت شاشاتِ الطلبات
+//    والفريق (٢٠٢٦-١٢-١٣). فيُحفظ عشرَ دقائقَ لكلِّ مستخدم.
+const LEAVE_TTL = 10 * 60 * 1000;
+const leaveCache = new Map();                 // userId ⇒ { data, at }
+
+async function leaveNow(user) {
+  const hit = leaveCache.get(user.id);
+  if (hit && Date.now() - hit.at < LEAVE_TTL) return hit.data;
+  const { data } = await runAction("leave.current", {}, { user });
+  if (leaveCache.size > 4000) leaveCache.clear();
+  leaveCache.set(user.id, { data, at: Date.now() });
+  return data;
+}
+
 async function onLeaveNotice(user) {
   try {
-    const { data } = await runAction("leave.current", {}, { user });
+    const data = await leaveNow(user);
     if (!data?.onLeave) return null;
     const tail = data.daysLeft > 0
       ? `تبقّى ${data.daysLeft} ${data.daysLeft === 1 ? "يوم" : "يومًا"} — العودة للعمل ${data.returnOn}`

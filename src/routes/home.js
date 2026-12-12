@@ -27,13 +27,48 @@ router.use(requireAuth);
 
 const EMPTY = { records: [] };
 
-/** قسمٌ من الإقلاع: يُردّ بديلُه عند التعذّر ولا يُسقط الباقي. */
-async function part(label, fallback, fn) {
-  try { return await fn(); }
-  catch (e) {
-    console.warn(`⚠️ /api/home — تعذّر «${label}»:`, e.message);
-    return fallback;
-  }
+// ══ القسمُ المتعذِّرُ لا يُعرَض كأنّه «لا شيء» ═══════════════════════════════
+// الشكوى (٢٠٢٦-١٢-١٣، مديرٌ مباشر): «فريقي» تقول مافي فريق، و«طلباتي»
+// و«طلبات فريقي» فارغتان، والإشعاراتُ تصل عادي.
+//
+// والسبب — أُعيد إنتاجُه في متصفّحٍ حقيقيّ: أودو يردّ 429 («طلباتٌ كثيرة»)
+// فيُرمى الخطأُ بعد الإعادات، فيردّ هذا القسمُ بديلَه **الفارغ** بحالة 200.
+// فتقول الشاشةُ «لا يوجد موظفون مرتبطون بإدارتك» و«لا توجد طلبات» — وهو
+// كلامٌ عن الحقيقة لا عن العطل. والإشعاراتُ تصل لأنّها من مخزن الخادم لا
+// من أودو، فيبدو العطلُ «نقصًا في بياناتي» لا «أودو مشغول».
+//
+// فصار لكلِّ قسمٍ لكلِّ مستخدمٍ **آخرُ قراءةٍ ناجحة**: إن تعذّر القسمُ رُدَّت
+// (معلومٌ أنّها قديمة) بدل الفراغ، وأُعلن اسمُه في `partial` — فتُعاد
+// المحاولةُ من الواجهة بدل أن تستقرَّ على فراغٍ كاذب.
+const LAST = new Map();                       // «login|قسم» ⇒ { data, at }
+const LAST_TTL = 24 * 60 * 60 * 1000;
+const LAST_MAX = 4000;                        // سقفٌ للذاكرة لا أكثر
+
+function remember(key, data) {
+  if (LAST.has(key)) LAST.delete(key);        // يُعاد إلى آخر الصفّ
+  else if (LAST.size >= LAST_MAX) LAST.delete(LAST.keys().next().value);
+  LAST.set(key, { data, at: Date.now() });
+}
+
+/** قسمٌ من الإقلاع: يُردّ آخرُ ناجحٍ (أو بديلُه) عند التعذّر ولا يُسقط الباقي. */
+function makePart(login, flags) {
+  return async function part(label, fallback, fn) {
+    const key = `${login}|${label}`;
+    try {
+      const out = await fn();
+      remember(key, out);
+      return out;
+    } catch (e) {
+      console.warn(`⚠️ /api/home — تعذّر «${label}»:`, e.message);
+      flags.partial.push(label);
+      const last = LAST.get(key);
+      if (last && Date.now() - last.at < LAST_TTL) {
+        flags.stale.push(label);
+        return last.data;
+      }
+      return fallback;
+    }
+  };
 }
 
 router.get("/home", async (req, res, next) => {
@@ -42,6 +77,8 @@ router.get("/home", async (req, res, next) => {
     const role = String(user?.role || "employee");
     const t0 = Date.now();
     const act = (name, params = {}) => runAction(name, params, { user });
+    const flags = { partial: [], stale: [] };
+    const part = makePart(String(user?.login || user?.id || "?"), flags);
 
     const [employee, requests, inbox, notifications, leaveBalance, announcements,
       custody, leaves, team, attendanceLog, attendanceMonitor,
@@ -84,6 +121,9 @@ router.get("/home", async (req, res, next) => {
       employee, requests, inbox, notifications, leaveBalance, announcements,
       custody, leaves, team, attendanceLog, attendanceMonitor,
       attendanceLocations, users, leaveTypes,
+      // أقسامٌ تعذّرت في هذه الدورة، وأقسامٌ رُدَّت من آخرِ ناجحٍ لها.
+      // الواجهةُ تُعيد المحاولةَ إن كان `partial` غيرَ فارغ.
+      partial: flags.partial, stale: flags.stale,
       ms: Date.now() - t0,
     });
   } catch (e) { next(e); }

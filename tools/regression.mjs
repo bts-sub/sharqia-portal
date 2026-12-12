@@ -331,6 +331,26 @@ check('fresh-after-submit', 'الطلبُ يظهر في «طلباتي» فور 
     && has(read('src/routes/requests.js') || '', 'next(ruleError(e))')],
 ]);
 
+// ⚠️ أودو يردّ 429 فيردّ قسمُ الإقلاع فارغًا بحالة 200 — فتقول الشاشةُ
+//   «مافي فريق» و«لا توجد طلبات»، وهو كلامٌ عن الحقيقة لا عن العطل.
+//   (٢٠٢٦-١٢-١٣: مديرٌ مباشرٌ رأى فريقَه وطلباتِه كلَّها فارغة، وإشعاراتُه
+//   تصل — لأنّها من مخزن الخادم لا من أودو. أُعيد إنتاجُه بمحاكاة 429.)
+check('home-partial', 'العطلُ لا يُعرَض كأنّه «لا شيء»', [
+  ['القسمُ المتعذّرُ يُردّ من آخرِ قراءةٍ ناجحة',
+    has(read('src/routes/home.js') || '', 'const LAST = new Map()')
+    && has(read('src/routes/home.js') || '', 'function makePart(')
+    && has(read('src/routes/home.js') || '', 'flags.stale.push(label)')],
+  ['واسمُ القسمِ المتعذّرِ يُعلَن للواجهة',
+    has(read('src/routes/home.js') || '', 'partial: flags.partial, stale: flags.stale')],
+  ['والواجهةُ تُعيد المحاولةَ ولا تستقرُّ على الفراغ',
+    has(read('public/sq-fresh.js') || '', 'HOME.test(url)')
+    && has(read('public/sq-fresh.js') || '', 'var WAITS = [5000, 15000, 40000]')
+    && has(read('public/sq-fresh.js') || '', 'res.clone().json()')],
+  ['ونداءُ الإشعارات لا يسأل أودو في كلِّ دورة',
+    has(read('src/routes/notifications.js') || '', 'const leaveCache = new Map()')
+    && has(read('src/routes/notifications.js') || '', 'async function leaveNow(')],
+]);
+
 // بطاقةُ الموظف تُخدَم من الذاكرة: كانت كلُّ فتحةٍ تنادي أودو ثمّ تولّد QR.
 check('card-cache', 'الباركود يظهر بلا انتظارِ أودو', [
   ['البطاقةُ تُحفظ في الذاكرة', has(read('src/routes/card.js') || '', 'const cardCache = new Map()')],

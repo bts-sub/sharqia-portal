@@ -31,6 +31,7 @@
 
   var BOOT = "sq.boot.";
   var WRITE = /\/api\/requests(\/|\?|$)/;
+  var HOME = /\/api\/home(\?|$)/;
 
   function dropBoot() {
     try {
@@ -45,6 +46,10 @@
       if (typeof window.SQ_navFn === "function") window.SQ_navFn({ name: "refresh" });
     } catch (e) { /* الحزمةُ ستُحدِّث عند التركيب التالي */ }
   }
+
+  // إعاداتُ المحاولة عند إقلاعٍ ناقص: ثلاثٌ ثمّ يُترك الأمرُ للدورة التالية.
+  var WAITS = [5000, 15000, 40000];
+  var tries = 0;
 
   var orig = window.fetch;
   window.fetch = function (input, init) {
@@ -62,6 +67,24 @@
           // بعدها فلا يُقطع عليها انتقالُها.
           setTimeout(refresh, 450);
         }).catch(function () { /* شبكةٌ سقطت — لا شأن لنا */ });
+      }
+      // ══ إقلاعٌ ناقصٌ لا يُترك فراغًا ══════════════════════════════════
+      // الخادمُ صار يُعلن في `partial` أسماءَ الأقسام التي تعذّرت (أودو
+      // يردّ 429 عادةً). والشاشةُ حينها تقول «لا يوجد فريق» و«لا توجد
+      // طلبات» — فراغٌ كاذبٌ يبقى إلى أن يُغلق الموظفُ التطبيقَ ويفتحه.
+      // فتُعاد المحاولةُ ثلاثًا بانتظارٍ متزايد، ومن تلقاء نفسها.
+      if (method === "GET" && HOME.test(url)) {
+        out.then(function (res) {
+          if (!res || !res.ok || typeof res.clone !== "function") return;
+          // نسخةٌ مستقلّة: جسمُ الردِّ الأصليِّ لا يُقرأ ولا يُستهلك.
+          res.clone().json().then(function (j) {
+            var p = (j && j.partial) || [];
+            if (!p.length) { tries = 0; return; }
+            if (tries >= WAITS.length) return;
+            var wait = WAITS[tries++];
+            setTimeout(refresh, wait);
+          }).catch(function () { /* ردٌّ غيرُ JSON — لا شأن لنا */ });
+        }).catch(function () { /* شبكةٌ سقطت */ });
       }
     } catch (e) { /* أيُّ خللٍ هنا لا يمسّ النداءَ نفسَه */ }
     return out;
