@@ -370,7 +370,7 @@ check('home-partial', 'العطلُ لا يُعرَض كأنّه «لا شيء»
   // ⚠️ ثمّ تبيّن أنّ الفراغ يقع بلا عطل: إقلاعُ المدير ١٦–٣٣ ثانية ومهلةُ
   //   المتصفّح ٤٥، فالإقلاعُ يُلغى وتبقى الشاشةُ على مخزونها الفارغ.
   ['والطازجُ يُردّ بلا انتظارِ أودو ويُجدَّد في الخلفية',
-    has(read('src/lib/homeCache.js') || '', 'const FRESH_MS = 45 * 1000')
+    has(read('src/lib/homeCache.js') || '', 'const FRESH_MS = 5 * 60 * 1000')
     && has(read('src/lib/homeCache.js') || '', 'export function refreshSoon(')
     && has(read('src/routes/home.js') || '', 'refreshSoon(key, fn)')],
   ['ويُسخَّن إقلاعُ آخرِ مَن دخلوا بعد كلِّ نشرة',
