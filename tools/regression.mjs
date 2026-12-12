@@ -321,6 +321,11 @@ check('fresh-after-submit', 'الطلبُ يظهر في «طلباتي» فور 
     && has(read('public/sq-fresh.js') || '', 'dropBoot()')],
   ['وينادي تحديثَ الحزمة نفسَه',
     has(read('public/sq-fresh.js') || '', 'SQ_navFn({ name: "refresh" })')],
+  // ⚠️ وطلبُ غيرِك يصلك وأنت فاتحٌ التطبيق: القائمةُ تُجلب عند التركيب
+  //   وحدَه، فكان المديرُ يُشعَر بطلبِ موظفه ولا يجده في «طلبات فريقي».
+  ['وأحدثُ إشعارٍ يُراقَب فتُحدَّث القائمةُ عند وصول جديد',
+    has(read('public/sq-fresh.js') || '', 'function watch()')
+    && has(read('public/sq-fresh.js') || '', 'setInterval(watch, 120000)')],
   ['وقواعدُ العمل تُردّ ٤٠٠ لا ٥٠٠',
     has(read('src/routes/requests.js') || '', 'function ruleError(e)')
     && has(read('src/routes/requests.js') || '', 'next(ruleError(e))')],

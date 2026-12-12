@@ -66,4 +66,39 @@
     } catch (e) { /* أيُّ خللٍ هنا لا يمسّ النداءَ نفسَه */ }
     return out;
   };
+
+  // ══ وصولُ طلبٍ جديدٍ من غيرك ══════════════════════════════════════════
+  // الشكوى: «طلبتُ طلبًا، ومديري جاءته الرسالة، لكنّ «طلبات فريقي» فارغة».
+  //
+  // والسبب: قائمةُ الطلبات تُجلب **عند تركيب الشاشة وحدَه**. والتحديثُ
+  // الدوريُّ في الحزمة يجلب الإشعاراتِ كلَّ دقيقتين ويمرّر طلباتٍ فارغة،
+  // والمختزِلُ يُبقي القديمةَ كما هي. فالإشعارُ يصل والقائمةُ لا تتغيّر —
+  // ولا يراها المديرُ حتى يُغلق التطبيق ويفتحه.
+  //
+  // فيُراقَب أحدثُ إشعار: إن تغيّر فقد وقع شيءٌ يخصّ صاحبَ الجهاز، فيُنادى
+  // تحديثُ الشاشة الذي في الحزمة نفسِها. ولا يُنادى إلّا عند التغيّر —
+  // فلا بناءَ دوريٌّ ثقيل.
+  var lastTop = null;
+  function watch() {
+    if (document.visibilityState !== "visible") return;
+    fetch("/api/notifications", { cache: "no-store", credentials: "same-origin" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        var recs = (j && (j.records || (Array.isArray(j) ? j : null))) || [];
+        var top = recs.length ? (recs[0].id != null ? recs[0].id : recs[0].name) : null;
+        if (top == null) return;
+        if (lastTop === null) { lastTop = top; return; }   // أوّلُ قراءةٍ مرجع
+        if (String(top) !== String(lastTop)) {
+          lastTop = top;
+          dropBoot();
+          refresh();
+        }
+      })
+      .catch(function () { /* شبكةٌ — تُعاد المحاولةُ في الدورة التالية */ });
+  }
+  setInterval(watch, 120000);
+  setTimeout(watch, 8000);               // مرجعٌ أوّلُ بعد استقرار الشاشة
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible") watch();
+  });
 })();
