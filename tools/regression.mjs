@@ -373,6 +373,9 @@ check('home-partial', 'العطلُ لا يُعرَض كأنّه «لا شيء»
     has(read('src/lib/homeCache.js') || '', 'const FRESH_MS = 45 * 1000')
     && has(read('src/lib/homeCache.js') || '', 'export function refreshSoon(')
     && has(read('src/routes/home.js') || '', 'refreshSoon(key, fn)')],
+  ['ويُسخَّن إقلاعُ آخرِ مَن دخلوا بعد كلِّ نشرة',
+    has(read('src/routes/home.js') || '', 'export async function warmRecent(')
+    && has(read('src/server.js') || '', 'm.warmRecent({ count: 5')],
   ['وكلُّ كتابةٍ أو إشعارٍ يُبطل خزنَ صاحبه',
     has(read('src/lib/workflow.js') || '', 'dropUser(userId)')
     && has(read('src/routes/requests.js') || '', 'dropUser(req.user?.id)')

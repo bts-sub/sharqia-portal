@@ -70,16 +70,12 @@ function makePart(userId, flags) {
   };
 }
 
-router.get("/home", async (req, res, next) => {
-  try {
-    const user = req.user;
-    const role = String(user?.role || "employee");
-    const t0 = Date.now();
-    const act = (name, params = {}) => runAction(name, params, { user });
-    const flags = { partial: [], stale: [], cached: [] };
-    const part = makePart(String(user?.id || user?.login || "?"), flags);
-
-    const [employee, requests, inbox, notifications, leaveBalance, announcements,
+/** أقسامُ الإقلاع كلُّها — يشترك فيها نداءُ الشاشة والتسخينُ بعد الإقلاع. */
+async function buildHome(user, flags) {
+  const role = String(user?.role || "employee");
+  const act = (name, params = {}) => runAction(name, params, { user });
+  const part = makePart(String(user?.id || user?.login || "?"), flags);
+  const [employee, requests, inbox, notifications, leaveBalance, announcements,
       custody, leaves, team, attendanceLog, attendanceMonitor,
       attendanceLocations, users, leaveTypes] = await Promise.all([
       part("employee", null, async () => {
@@ -114,12 +110,19 @@ router.get("/home", async (req, res, next) => {
         : EMPTY,
       part("leaveTypes", EMPTY, async () => (await act("leaveType.list")).data),
     ]);
+  return { employee, requests, inbox, notifications, leaveBalance, announcements,
+    custody, leaves, team, attendanceLog, attendanceMonitor,
+    attendanceLocations, users, leaveTypes };
+}
 
+router.get("/home", async (req, res, next) => {
+  try {
+    const t0 = Date.now();
+    const flags = { partial: [], stale: [], cached: [] };
+    const out = await buildHome(req.user, flags);
     res.setHeader("Cache-Control", "private, no-store");
     res.json({
-      employee, requests, inbox, notifications, leaveBalance, announcements,
-      custody, leaves, team, attendanceLog, attendanceMonitor,
-      attendanceLocations, users, leaveTypes,
+      ...out,
       // أقسامٌ تعذّرت في هذه الدورة، وأقسامٌ رُدَّت من آخرِ ناجحٍ لها.
       // الواجهةُ تُعيد المحاولةَ إن كان `partial` غيرَ فارغ.
       partial: flags.partial, stale: flags.stale, cached: flags.cached,
@@ -127,5 +130,30 @@ router.get("/home", async (req, res, next) => {
     });
   } catch (e) { next(e); }
 });
+
+// ══ تسخينٌ بعد إقلاع الخادم ═════════════════════════════════════════════
+// الخزنُ في الذاكرة، فكلُّ نشرةٍ تُفرغه. وأوّلُ فتحةٍ بعدها تكلّف صاحبَها
+// عشرين ثانيةً أو أكثر — وهو بالضبط ما يراه المديرُ فيظنّ شاشتَه فارغة.
+// فيُسخَّن إقلاعُ آخرِ مَن دخلوا، واحدًا بعد واحدٍ وبمهلٍ بينهم، فلا يُحمَّل
+// أودو دفعةً. والخطأُ هنا لا يُسقط شيئًا: هو عملٌ استباقيٌّ لا أكثر.
+export async function warmRecent({ count = 5, gapMs = 9000, sinceDays = 7 } = {}) {
+  const { listUsers } = await import("../lib/users.js");
+  const cutoff = Date.now() - sinceDays * 864e5;
+  const recent = (listUsers() || [])
+    .filter((u) => u.status === "active" && u.lastLogin
+      && Date.parse(u.lastLogin) > cutoff && u.odooEmployeeId)
+    .sort((a, b) => String(b.lastLogin).localeCompare(String(a.lastLogin)))
+    .slice(0, count);
+  for (const u of recent) {
+    const flags = { partial: [], stale: [], cached: [] };
+    const t0 = Date.now();
+    try {
+      await buildHome(u, flags);
+      console.log(`🔥 تسخينُ إقلاع «${u.login}» — ${Date.now() - t0}ms`
+        + (flags.partial.length ? ` (تعذّر: ${flags.partial.join("، ")})` : ""));
+    } catch (e) { console.warn("⚠️ تعذّر تسخينُ", u.login, e.message); }
+    await new Promise((r) => setTimeout(r, gapMs));
+  }
+}
 
 export default router;

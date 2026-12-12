@@ -506,6 +506,15 @@ async function start() {
   await seedAdminIfEmpty();
   const server = app.listen(config.port, () => {
     console.log(`✅ خادم «العباءة الشرقية» v${config.version} يعمل على المنفذ ${config.port} — الوضع: ${config.testMode ? "اختبار (fixtures)" : "Odoo مباشر"}`);
+    // خزنُ الإقلاع في الذاكرة، فكلُّ نشرةٍ تُفرغه وأوّلُ فتحةٍ بعدها بطيئة.
+    // فيُسخَّن إقلاعُ آخرِ مَن دخلوا بعد أن يستقرَّ الخادم — بمهلٍ بينهم.
+    if (!config.testMode) {
+      setTimeout(() => {
+        import("./routes/home.js")
+          .then((m) => m.warmRecent({ count: 5, gapMs: 9000 }))
+          .catch((e) => console.warn("⚠️ تعذّر التسخين:", e.message));
+      }, 20000).unref();
+    }
   });
 
   // إيقاف نظيف: ينهي الطلبات الجارية بدل قتلها في منتصف الكتابة على القرص
