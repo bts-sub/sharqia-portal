@@ -355,7 +355,7 @@ check('shift-merge', 'الوردية وجدول الدوام خدمةٌ واحد
 
 check('home-partial', 'العطلُ لا يُعرَض كأنّه «لا شيء»', [
   ['القسمُ المتعذّرُ يُردّ من آخرِ قراءةٍ ناجحة',
-    has(read('src/routes/home.js') || '', 'const LAST = new Map()')
+    has(read('src/lib/homeCache.js') || '', 'const LAST = new Map()')
     && has(read('src/routes/home.js') || '', 'function makePart(')
     && has(read('src/routes/home.js') || '', 'flags.stale.push(label)')],
   ['واسمُ القسمِ المتعذّرِ يُعلَن للواجهة',
