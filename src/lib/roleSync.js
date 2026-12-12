@@ -29,6 +29,11 @@ export async function syncRoleFromOdoo(login, { force = false } = {}) {
     const cur = findByLogin(login);
     if (!cur) return null;
     const patch = {};
+    // ⚠️ والاسمُ يُزامَن كالدور: كان يُكتب مرّةً عند إنشاء الحساب ويبقى
+    //   أبدًا، فيفترق عن بطاقة الموظف في أودو. وشاشةُ الدخول تعرض اسمَ
+    //   users.json ثمّ تستبدله الرئيسيةُ باسم البطاقة — فيرى الموظف اسمين.
+    //   والمصدرُ الآن واحد: hr.employee.name (يصل في data.name).
+    if (data.name && data.name !== cur.name) patch.name = data.name;
     if (data.role && data.role !== cur.role) patch.role = data.role;
     if (data.odooEmployeeId && data.odooEmployeeId !== cur.odooEmployeeId) {
       patch.odooEmployeeId = data.odooEmployeeId;

@@ -2913,8 +2913,14 @@ const actions = {
           [["login", "=ilike", login]], ["login", "name", "role", "status", "employee_id"], { limit: 1 });
         if (!recs.length) return null;
         const r = recs[0];
+        // ⚠️ الاسمُ من بطاقة الموظف لا من حساب البوابة: الحسابُ يحمل اسمًا
+        //   يُكتب يدويًّا ويبقى كما كُتب، والبطاقةُ هي السجلُّ الرسميّ. فكان
+        //   الموظفُ يرى اسمًا قديمًا لحظةَ الدخول ثمّ يُستبدَل باسمه الصحيح
+        //   حين تصل بياناتُ الرئيسية — فيظنّ النظامَ يتذبذب.
         return {
-          login: r.login, name: r.name || "", role: r.role || "employee",
+          login: r.login,
+          name: r.employee_id?.[1] || r.name || "",
+          role: r.role || "employee",
           status: r.status === "suspended" ? "suspended" : "active",
           odooEmployeeId: r.employee_id?.[0] || null,
         };
