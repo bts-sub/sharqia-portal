@@ -44,7 +44,8 @@ const EMPTY = { records: [] };
 // ⚠️ ثمّ تبيّن أنّ الفراغَ يقع بلا عطلٍ أصلًا: الإقلاعُ نفسُه يطول حتى
 //    يتجاوز مهلةَ المتصفّح. فصار الطازجُ يُردّ في الحال ويُجدَّد في
 //    الخلفية — وتفصيلُه في lib/homeCache.js.
-import { keyOf, fresh, stale, remember, refreshSoon } from "../lib/homeCache.js";
+import { keyOf, fresh, warm, stale, remember, refreshSoon, setWarmer }
+  from "../lib/homeCache.js";
 
 /** قسمٌ من الإقلاع: طازجٌ في الحال، وإلّا قراءةٌ، وإلّا آخرُ ناجحٍ لا فراغ. */
 function makePart(userId, flags) {
@@ -55,6 +56,15 @@ function makePart(userId, flags) {
       flags.cached.push(label);
       refreshSoon(key, fn);                   // لا يُنتظر، ولا يُعطّل الردّ
       return hot;
+    }
+    // ⚠️ وما تجاوز الطزاجةَ بدقائقَ يُخدم أيضًا ويُجدَّد خلفَه: الانتظارُ
+    //   ستَّ عشرةَ ثانيةً يعني ألّا يصل شيءٌ إلى جهازٍ يقطع النداء.
+    const old = warm(key);
+    if (old !== null) {
+      flags.cached.push(label);
+      flags.stale.push(label);
+      refreshSoon(key, fn);
+      return old;
     }
     try {
       const out = await fn();
@@ -136,6 +146,18 @@ router.get("/home", async (req, res, next) => {
 // عشرين ثانيةً أو أكثر — وهو بالضبط ما يراه المديرُ فيظنّ شاشتَه فارغة.
 // فيُسخَّن إقلاعُ آخرِ مَن دخلوا، واحدًا بعد واحدٍ وبمهلٍ بينهم، فلا يُحمَّل
 // أودو دفعةً. والخطأُ هنا لا يُسقط شيئًا: هو عملٌ استباقيٌّ لا أكثر.
+// ⚠️ ويُسخَّن إقلاعُ صاحبِ أيِّ حدثٍ خلفَه لا أمامه: كتابةٌ منه أو إشعارٌ
+//    إليه يُبطل خزنَه، فلولا هذا دفع أوّلُ فتحةٍ بعده ستَّ عشرةَ ثانية.
+setWarmer(async (userId) => {
+  const { findById } = await import("../lib/users.js");
+  const u = findById(userId);
+  if (!u || u.status !== "active" || !u.odooEmployeeId) return;
+  const flags = { partial: [], stale: [], cached: [] };
+  const t0 = Date.now();
+  await buildHome(u, flags);
+  console.log(`🔥 تسخينٌ خلفَ حدثٍ لـ«${u.login}» — ${Date.now() - t0}ms`);
+});
+
 export async function warmRecent({ count = 5, gapMs = 9000, sinceDays = 7 } = {}) {
   const { listUsers } = await import("../lib/users.js");
   const cutoff = Date.now() - sinceDays * 864e5;

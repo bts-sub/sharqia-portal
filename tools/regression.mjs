@@ -387,16 +387,20 @@ check('home-partial', 'العطلُ لا يُعرَض كأنّه «لا شيء»
   // ⚠️ ثمّ تبيّن أنّ الفراغ يقع بلا عطل: إقلاعُ المدير ١٦–٣٣ ثانية ومهلةُ
   //   المتصفّح ٤٥، فالإقلاعُ يُلغى وتبقى الشاشةُ على مخزونها الفارغ.
   ['والطازجُ يُردّ بلا انتظارِ أودو ويُجدَّد في الخلفية',
-    has(read('src/lib/homeCache.js') || '', 'const FRESH_MS = 5 * 60 * 1000')
+    has(read('src/lib/homeCache.js') || '', 'const FRESH_MS = 10 * 60 * 1000')
+    && has(read('src/lib/homeCache.js') || '', 'const SWR_MS = 45 * 60 * 1000')
+    && has(read('src/routes/home.js') || '', 'const old = warm(key);')
     && has(read('src/lib/homeCache.js') || '', 'export function refreshSoon(')
     && has(read('src/routes/home.js') || '', 'refreshSoon(key, fn)')],
   ['ويُسخَّن إقلاعُ آخرِ مَن دخلوا بعد كلِّ نشرة',
     has(read('src/routes/home.js') || '', 'export async function warmRecent(')
     && has(read('src/server.js') || '', 'm.warmRecent({ count: 5')],
-  ['وكلُّ كتابةٍ أو إشعارٍ يُبطل خزنَ صاحبه',
-    has(read('src/lib/workflow.js') || '', 'dropUser(userId)')
+  ['وكلُّ كتابةٍ أو إشعارٍ يُبطل خزنَ صاحبه ويُسخّنه خلفَه',
+    has(read('src/lib/workflow.js') || '', 'touchUser(userId)')
     && has(read('src/routes/requests.js') || '', 'dropUser(req.user?.id)')
-    && has(read('src/routes/integration.js') || '', 'dropUser(user.id)')],
+    && has(read('src/routes/integration.js') || '', 'touchUser(user.id)')
+    && has(read('src/lib/homeCache.js') || '', 'export function scheduleWarm(')
+    && has(read('src/routes/home.js') || '', 'setWarmer(async (userId)')],
 ]);
 
 // بطاقةُ الموظف تُخدَم من الذاكرة: كانت كلُّ فتحةٍ تنادي أودو ثمّ تولّد QR.

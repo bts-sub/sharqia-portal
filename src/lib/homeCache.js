@@ -25,8 +25,13 @@
 
 const LAST = new Map();                       // «userId|قسم» ⇒ { data, at }
 const MAX = 800;                              // سقفُ الذاكرة: الأقدمُ يخرج
-const FRESH_MS = 5 * 60 * 1000;               // يُخدم بلا انتظارِ أودو
-const STALE_MS = 24 * 60 * 60 * 1000;         // يصلح بديلًا عن الفراغ
+const FRESH_MS = 10 * 60 * 1000;              // يُخدم بلا انتظارِ أودو
+// ⚠️ وحتى ما تجاوز الطزاجةَ يُخدم في الحال ويُجدَّد خلفَه: جهازُ آيفون
+//    يقطع النداءَ الطويل (رأيناه 499 في سجلّ nginx مرّاتٍ)، فالانتظارُ
+//    ستَّ عشرةَ ثانيةً يعني ألّا يصل شيءٌ أبدًا. وبيانٌ عمرُه دقائقُ
+//    معلومةٌ خيرٌ من شاشةٍ فارغةٍ تقول «لا توجد طلبات».
+const SWR_MS = 45 * 60 * 1000;                // يُخدم قديمًا ويُجدَّد خلفَه
+const STALE_MS = 24 * 60 * 60 * 1000;         // يصلح بديلًا عن الفراغ عند العطل
 const inflight = new Set();                   // تجديدٌ واحدٌ لكلِّ مفتاح
 
 export const keyOf = (userId, label) => `${userId}|${label}`;
@@ -41,6 +46,21 @@ export function remember(key, data) {
 export function fresh(key) {
   const v = LAST.get(key);
   return v && Date.now() - v.at < FRESH_MS ? v.data : null;
+}
+
+/** نسخةٌ قديمةٌ بدقائقَ تُردّ في الحال ويُجدَّد خلفَها — لا انتظار. */
+export function warm(key) {
+  const v = LAST.get(key);
+  return v && Date.now() - v.at < SWR_MS ? v.data : null;
+}
+
+/** بعد حدثٍ يخصُّه: تبقى البيانات تُخدم فورًا لكن تُجدَّد في الحال. */
+export function touchUser(userId) {
+  if (!userId) return;
+  const p = String(userId) + "|";
+  const old = Date.now() - FRESH_MS - 1;
+  for (const [k, v] of LAST) if (k.startsWith(p)) LAST.set(k, { data: v.data, at: old });
+  scheduleWarm(userId);
 }
 
 /** نسخةٌ قديمةٌ تصلح بديلًا عن الفراغ عند تعذّر أودو، أو null. */
@@ -60,11 +80,40 @@ export function refreshSoon(key, fn) {
     .finally(() => inflight.delete(key));
 }
 
-/** كتابةٌ أو إشعارٌ يخصّ هذا المستخدم: لا يُردّ له خزنٌ أقدمُ منهما. */
+/** كتابةٌ من صاحبه: لا يُردّ له خزنٌ أقدمُ منها، ويُسخَّن خلفَه فورًا. */
 export function dropUser(userId) {
   if (!userId) return;
   const p = String(userId) + "|";
   for (const k of [...LAST.keys()]) if (k.startsWith(p)) LAST.delete(k);
+  scheduleWarm(userId);
+}
+
+// ══ التسخينُ الاستباقيّ ═══════════════════════════════════════════════
+// كلُّ إبطالٍ يترك الخزنَ باردًا، وأوّلُ فتحةٍ بعده تدفع ست عشرة ثانية —
+// وهي التي لا يصبر عليها الجهاز. فيُسخَّن خلفَ الحدث لا أمام الموظف.
+// ⚠️ وبمهلةٍ ودفعةٍ محدودة: الإشعاراتُ تأتي متتابعةً أحيانًا، فلا يصحّ أن
+//    يُطلق كلُّ واحدٍ منها إقلاعًا كاملًا إلى أودو.
+let WARMER = null;                            // تُسجَّل من مسار الشاشة
+const warmTimers = new Map();
+let warmRunning = 0;
+const WARM_DELAY = 4000;
+const WARM_MAX = 2;                           // تسخينان متوازيان على الأكثر
+
+export function setWarmer(fn) { WARMER = fn; }
+
+export function scheduleWarm(userId) {
+  if (!WARMER || !userId || warmTimers.has(userId)) return;
+  const t = setTimeout(() => {
+    warmTimers.delete(userId);
+    if (warmRunning >= WARM_MAX) return;      // مزدحمٌ — تكفي الفتحةُ التالية
+    warmRunning++;
+    Promise.resolve()
+      .then(() => WARMER(userId))
+      .catch(() => { /* استباقيٌّ لا أكثر */ })
+      .finally(() => { warmRunning--; });
+  }, WARM_DELAY);
+  if (t.unref) t.unref();
+  warmTimers.set(userId, t);
 }
 
 export function stats() {
