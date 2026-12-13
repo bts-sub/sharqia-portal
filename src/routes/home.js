@@ -44,27 +44,21 @@ const EMPTY = { records: [] };
 // ⚠️ ثمّ تبيّن أنّ الفراغَ يقع بلا عطلٍ أصلًا: الإقلاعُ نفسُه يطول حتى
 //    يتجاوز مهلةَ المتصفّح. فصار الطازجُ يُردّ في الحال ويُجدَّد في
 //    الخلفية — وتفصيلُه في lib/homeCache.js.
-import { keyOf, fresh, warm, stale, remember, refreshSoon, setWarmer }
+import { keyOf, cached, stale, remember, refreshSoon, setWarmer }
   from "../lib/homeCache.js";
 
-/** قسمٌ من الإقلاع: طازجٌ في الحال، وإلّا قراءةٌ، وإلّا آخرُ ناجحٍ لا فراغ. */
+/** قسمٌ من الإقلاع: مخزونٌ في الحال، وإلّا قراءةٌ، وإلّا آخرُ ناجحٍ لا فراغ. */
 function makePart(userId, flags) {
   return async function part(label, fallback, fn) {
     const key = keyOf(userId, label);
-    const hot = fresh(key);
-    if (hot !== null) {
+    // ⚠️ أيُّ مخزونٍ عمرُه أقلُّ من ٤٥ دقيقةً يُردّ **في الحال**: الانتظارُ
+    //   ستَّ عشرةَ ثانيةً يعني ألّا يصل شيءٌ إلى جهازٍ يقطع النداء (499).
+    const hit = cached(key);
+    if (hit) {
       flags.cached.push(label);
-      refreshSoon(key, fn);                   // لا يُنتظر، ولا يُعطّل الردّ
-      return hot;
-    }
-    // ⚠️ وما تجاوز الطزاجةَ بدقائقَ يُخدم أيضًا ويُجدَّد خلفَه: الانتظارُ
-    //   ستَّ عشرةَ ثانيةً يعني ألّا يصل شيءٌ إلى جهازٍ يقطع النداء.
-    const old = warm(key);
-    if (old !== null) {
-      flags.cached.push(label);
-      flags.stale.push(label);
-      refreshSoon(key, fn);
-      return old;
+      if (hit.stale) flags.stale.push(label);
+      if (hit.revalidate) refreshSoon(key, fn);   // لا يُنتظر ولا يُعطّل الردّ
+      return hit.data;
     }
     try {
       const out = await fn();

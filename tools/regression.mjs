@@ -389,7 +389,8 @@ check('home-partial', 'العطلُ لا يُعرَض كأنّه «لا شيء»
   ['والطازجُ يُردّ بلا انتظارِ أودو ويُجدَّد في الخلفية',
     has(read('src/lib/homeCache.js') || '', 'const FRESH_MS = 10 * 60 * 1000')
     && has(read('src/lib/homeCache.js') || '', 'const SWR_MS = 45 * 60 * 1000')
-    && has(read('src/routes/home.js') || '', 'const old = warm(key);')
+    && has(read('src/lib/homeCache.js') || '', 'const REVALIDATE_MS = 3 * 60 * 1000')
+    && has(read('src/routes/home.js') || '', 'if (hit.revalidate) refreshSoon(key, fn)')
     && has(read('src/lib/homeCache.js') || '', 'export function refreshSoon(')
     && has(read('src/routes/home.js') || '', 'refreshSoon(key, fn)')],
   ['ويُسخَّن إقلاعُ آخرِ مَن دخلوا بعد كلِّ نشرة',
