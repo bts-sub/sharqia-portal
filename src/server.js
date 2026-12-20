@@ -159,7 +159,12 @@ app.get("/api/health/odoo", async (req, res) => {
   }
   try {
     const r = await testConnection();
-    res.json({ ok: true, testMode: false, odooVersion: r.odooVersion, ...detail });
+    // ⚠️ انحرافُ مسار الاعتماد يُعرض هنا: المسارُ موصوفٌ في أودو وفي نسخة
+    //    طوارئ على الخادم وفي حزمة الواجهة، وقد اختلفت فعلًا في مرحلة «مدير
+    //    الموارد البشرية». فمقارنتُها تُقرأ من هذا المسار بلا دخولٍ ولا بحث.
+    const { flowDrift } = await import("./odooActions.js");
+    res.json({ ok: true, testMode: false, odooVersion: r.odooVersion,
+      approvalFlow: flowDrift(), ...detail });
   } catch (e) {
     res.status(503).json({ ok: false, testMode: false, ...(detailed ? { error: e.message } : {}), ...detail });
   }
@@ -387,6 +392,14 @@ if (fs.existsSync(frontendPath)) {
   const withFresh = (src) => src.includes("/sq-fresh.js") ? src
     : src.replace("</body>",
       `<script src="/sq-fresh.js?v=${config.version}" defer></script></body>`);
+
+  // ⚠️ مسارُ الاعتماد: الحزمةُ تحمل جدولَها الخاصَّ وقد تخلّف عن أودو —
+  // بلا مرحلة «مدير الموارد البشرية». وهذا السكربتُ يجلب الخريطةَ من أودو
+  // ويضعها في window.Sq9flow، والحزمةُ تقرؤها قبل جدولها. والتفصيلُ في
+  // public/sq-flow.js.
+  const withFlow = (src) => src.includes("/sq-flow.js") ? src
+    : src.replace("</body>",
+      `<script src="/sq-flow.js?v=${config.version}" defer></script></body>`);
   // ⚠️ وأرقامُ الكاشِ اليدويّة تتبع النسخةَ أيضًا. كانت `?v=2` ثابتةً بيدٍ
   // في وسم كلِّ سكربت، فتعديلُ `push.js` أو `i18n.js` لا يبلغ الأجهزةَ حتى
   // يُبدَّل الرقمُ معه — ونسيانُه لا يشتكي، يبقى الموظفُ على السكربت القديم
@@ -394,8 +407,8 @@ if (fs.existsSync(frontendPath)) {
   const bust = (src) => src.replace(
     /(src="\/(?:viewer|chpw|push|live|i18n)\.js)\?v=[^"]*"/g,
     `$1?v=${config.version}"`);
-  const indexHtml = withFresh(withUpdate(withDateFit(withEos(withWipe(withWide(
-    withNavUrl(withSchedule(bust(stamp(fs.readFileSync(frontendPath, "utf8")))))))))));
+  const indexHtml = withFlow(withFresh(withUpdate(withDateFit(withEos(withWipe(withWide(
+    withNavUrl(withSchedule(bust(stamp(fs.readFileSync(frontendPath, "utf8"))))))))))));
   const swSource = stamp(fs.readFileSync(path.join(publicDir, "sw.js"), "utf8"));
   console.log(`📦 نسخة التطبيق المنشورة: ${config.version}`);
 
@@ -509,6 +522,13 @@ async function start() {
     // خزنُ الإقلاع في الذاكرة، فكلُّ نشرةٍ تُفرغه وأوّلُ فتحةٍ بعدها بطيئة.
     // فيُسخَّن إقلاعُ آخرِ مَن دخلوا بعد أن يستقرَّ الخادم — بمهلٍ بينهم.
     if (!config.testMode) {
+      // مسارُ الاعتماد أوّلًا وقبل التسخين: هو ما تُبنى عليه كلُّ شاشةِ
+      // طلبٍ، ونداؤه واحدٌ خفيف. وبلاه يُخدَم أوّلُ إقلاعٍ من نسخة الطوارئ.
+      setTimeout(() => {
+        import("./odooActions.js")
+          .then((m) => m.warmFlowMap())
+          .catch((e) => console.warn("⚠️ تعذّرت قراءةُ مسار الاعتماد:", e.message));
+      }, 3000).unref();
       setTimeout(() => {
         import("./routes/home.js")
           .then((m) => m.warmRecent({ count: 5, gapMs: 9000 }))

@@ -16,7 +16,7 @@
 // ===========================================================================
 import { Router } from "express";
 import { requireAuth } from "../middleware/auth.js";
-import { runAction, PORTAL_ROLES, ROLE_LABEL_AR } from "../odooActions.js";
+import { runAction, PORTAL_ROLES, ROLE_LABEL_AR, flowMapForClient } from "../odooActions.js";
 import { config } from "../config.js";
 // الإشعارات: نفسُ ما يردّه GET /api/notifications — مخزنُ الخادم وإشعارُ
 // «أنت في إجازة» المشتقّ. بدالّةٍ واحدةٍ لا بنداءٍ شبكيٍّ لنفسنا.
@@ -114,10 +114,22 @@ async function buildHome(user, flags) {
         : EMPTY,
       part("leaveTypes", EMPTY, async () => (await act("leaveType.list")).data),
     ]);
+  // ⚠️ مسارُ الاعتماد يُرسَل مع الإقلاع: الواجهةُ كانت تحمل جدولَها الخاصَّ
+  //    بلا مرحلة «مدير الموارد البشرية»، فتعرض في معاينة الطلب قبل إرساله
+  //    مسارًا ناقصًا ثمّ يُحاسَب صاحبُه على غيره. والمصدرُ أودو، وهذا نقلُه.
+  const flows = flowMapForClient();
   return { employee, requests, inbox, notifications, leaveBalance, announcements,
     custody, leaves, team, attendanceLog, attendanceMonitor,
-    attendanceLocations, users, leaveTypes };
+    attendanceLocations, users, leaveTypes, flows };
 }
+
+// ⚠️ مسارٌ خفيفٌ مستقلٌّ عن الإقلاع: الواجهةُ تحتاج خريطةَ المسار قبل أن
+//    تُرسَم شاشةُ إنشاء الطلب، وانتظارُ /api/home كلِّه لأجلها إسرافٌ —
+//    وقد يُخدَم الإقلاعُ من المخزون فلا تصل الخريطةُ أصلًا.
+router.get("/flows", (req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json(flowMapForClient());
+});
 
 router.get("/home", async (req, res, next) => {
   try {

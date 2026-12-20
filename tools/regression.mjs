@@ -355,6 +355,65 @@ check('punch-merge', 'تصحيحُ البصمة خدمةٌ واحدةٌ بجان
     && has(BUNDLE, 'u9("اكتب وقت الانصراف الفعلي.")')],
 ]);
 
+// ---------------------------------------------------------------------------
+// مسارُ الاعتماد: ثلاثةُ مواضعَ تصفه، وهذا ما يكشف اختلافَها.
+//
+// ⚠️ وقع فعلًا: أودو وخادمُ البوابة يذكران مرحلة «مدير الموارد البشرية»
+//    (hrm)، وجدولا الحزمة لا يذكرانها — فمعاينةُ المسار في شاشة إنشاء الطلب
+//    تعرض أربعَ محطّاتٍ والطلبُ يمرّ بخمس.
+//
+//    وأودو ليس هنا (ريبوٌ آخر)، فالمقارنةُ هنا بين الموضعَين الحاضرَين:
+//    نسخةُ الطوارئ في الخادم وجدولا الحزمة. والثالثُ يُقارَن حيًّا: الخادم
+//    يقرأ خريطةَ أودو عند الإقلاع ويسجّل أيَّ فرقٍ في /api/health/odoo.
+// ---------------------------------------------------------------------------
+function flowTablesAgree() {
+  if (!ACTIONS || !BUNDLE) return ['تعذّرت قراءة المصدر أو الحزمة'];
+  const bad = [];
+  // نسخةُ الطوارئ في الخادم: FLOW = { leave: [...], ... }
+  const srvBlock = ACTIONS.match(/export const FLOW = \{([\s\S]*?)\n\};/);
+  const bndBlock = BUNDLE.match(/Ar=\{(leave:\{flow:[\s\S]*?)\},uo=/);
+  if (!srvBlock) return ['لم يُعثر على FLOW في odooActions.js'];
+  if (!bndBlock) return ['لم يُعثر على جدول Ar في الحزمة'];
+  const srvFlows = {};
+  for (const m of srvBlock[1].matchAll(/(\w+):\s*\[([^\]]*)\]/g))
+    srvFlows[m[1]] = m[2].replace(/["\s]/g, '').split(',').filter(Boolean);
+  const bndFlows = {};
+  for (const m of bndBlock[1].matchAll(/(\w+):\{flow:\[([^\]]*)\]/g))
+    bndFlows[m[1]] = m[2].replace(/["\s]/g, '').split(',').filter(Boolean);
+  for (const cat of Object.keys(srvFlows)) {
+    const a = (srvFlows[cat] || []).join('>');
+    const b = (bndFlows[cat] || []).join('>');
+    if (a !== b) bad.push(`تصنيف «${cat}»: الخادم ${a || '—'} · الحزمة ${b || '—'}`);
+  }
+  for (const cat of Object.keys(bndFlows))
+    if (!srvFlows[cat]) bad.push(`تصنيف «${cat}»: في الحزمة ولا وجود له في الخادم`);
+  return bad;
+}
+const FLOW_DIFF = flowTablesAgree();
+
+check('flow-one-source', 'مسارُ الاعتماد مصدرُه أودو، وثلاثتُهم لا يختلفون', [
+  ['الخادمُ يقرأ الخريطةَ من أودو',
+    has(ACTIONS, 'sharqia_flow_map') && has(ACTIONS, 'export async function warmFlowMap')],
+  ['ونسخةُ الطوارئ تُستعمل عند تعذُّره لا بدلًا منه',
+    has(ACTIONS, 'ODOO_FLOW?.services?.[svc]?.flow')
+    && has(ACTIONS, 'SERVICE_FLOW[svc] || FLOW[category] || FLOW.general')],
+  ['والفرقُ بين أودو والطوارئ يُسجَّل ويُعرض',
+    has(ACTIONS, 'export const flowDrift')
+    && has(SERVER, 'approvalFlow: flowDrift()')],
+  ['والخريطةُ تصل الواجهةَ بمسارٍ خفيفٍ وبقسمٍ في الإقلاع',
+    has(HOME, 'router.get("/flows"') && has(HOME, 'leaveTypes, flows }')],
+  ['وsq-flow.js محقونٌ يملأ window.Sq9flow',
+    has(SERVER, 'withFlow') && has(SERVER, '/sq-flow.js')
+    && has(read('public/sq-flow.js'), 'window.Sq9flow = map')],
+  ['والحزمةُ تقرأ أودو قبل جدولها',
+    has(BUNDLE, 'Wf=e=>{const f9=typeof window<"u"&&window.Sq9flow;')],
+  [`جدولا المسار متطابقان${FLOW_DIFF.length ? ' — الفرق: ' + FLOW_DIFF.join(' · ') : ''}`,
+    FLOW_DIFF.length === 0],
+  ['ومرحلةُ مدير الموارد البشرية لها تسميةٌ في الحزمة',
+    has(BUNDLE, 'hrm:"مدير الموارد البشرية"')
+    && has(BUNDLE, 'hrm:{ar:"بانتظار مدير الموا')],
+]);
+
 // ⚠️ «عمل إضافي» كان بلا حقلَي وقتٍ إطلاقًا: الحقلان معلَّقان على شرطِ
 //   «استئذان» وحدَه، فيصل الطلبُ أودو بتاريخٍ وسببٍ بلا بدايةٍ ولا نهاية.
 //   وأودو 19.0.1.224.0 يسجّله في سجلِّ حضورٍ مستقلٍّ يحتاج الوقتين — فإن

@@ -1057,19 +1057,94 @@ export const SIGN_ON_EMPLOYEE_STAGE = new Set(["مخالصة", "مستحقات �
 // البشرية إلى الأبد. وهذا ما كان يقع: الدالّة موجودة في التطبيق ولا تُستدعى.
 export const AMOUNT_REQUIRED = new Set(["مخالصة", "مستحقات نهاية الخدمة"]);
 
-/** مسار الطلب: الخدمة أولًا ثم التصنيف — الأخصّ يغلب الأعمّ. */
+// ---------------------------------------------------------------------------
+// المسارُ من أودو — وهو المصدرُ الوحيد (sharqia.portal.request.sharqia_flow_map).
+//
+// ⚠️ والثابتان أعلاه صارا نسخةَ طوارئ لا تعريفًا: يُستعملان حين يتعذّر أودو
+//    وحدَه، فلا يتعطّل الاعتمادُ كلُّه عند أوّل ٤٢٩ أو انقطاعِ شبكة.
+//
+// ⚠️ وflowFor تبقى متزامنةً عمدًا: تُنادى في عشرة مواضع داخل مساراتٍ متزامنة،
+//    فجعلُها غيرَ متزامنةٍ يعيد كتابةَ محرّك الطلبات كلِّه. فالخريطةُ تُجلب في
+//    الخلفية وتُقرأ من الذاكرة، ويُطلب تجديدُها حين تقدُم بلا انتظار.
+// ---------------------------------------------------------------------------
+const FLOW_TTL = 60 * 60 * 1000;          // ساعةٌ: المسارُ لا يتغيّر في اليوم مرّتين
+let ODOO_FLOW = null;                      // { at, categories, services, labels, stageRoles }
+let FLOW_DRIFT = [];                       // اختلافُ أودو عن نسخة الطوارئ
+let flowFetching = false;
+
+/** هل اختلف المسارُ بين أودو ونسخة الطوارئ؟ — يُعرض في /api/health/odoo */
+export const flowDrift = () => ({
+  checked: !!ODOO_FLOW,
+  at: ODOO_FLOW?.at ? new Date(ODOO_FLOW.at).toISOString() : null,
+  differences: FLOW_DRIFT,
+});
+
+function compareFlows(map) {
+  const diff = [];
+  const same = (a, b) => JSON.stringify(a || []) === JSON.stringify(b || []);
+  for (const [cat, v] of Object.entries(map.categories || {}))
+    if (!same(v.flow, FLOW[cat])) diff.push(`تصنيف «${cat}»: أودو ${JSON.stringify(v.flow)} · الطوارئ ${JSON.stringify(FLOW[cat] || null)}`);
+  for (const cat of Object.keys(FLOW))
+    if (!map.categories?.[cat]) diff.push(`تصنيف «${cat}»: في الطوارئ ولا وجود له في أودو`);
+  for (const [svc, v] of Object.entries(map.services || {}))
+    if (!same(v.flow, SERVICE_FLOW[svc])) diff.push(`خدمة «${svc}»: أودو ${JSON.stringify(v.flow)} · الطوارئ ${JSON.stringify(SERVICE_FLOW[svc] || null)}`);
+  for (const svc of Object.keys(SERVICE_FLOW))
+    if (!map.services?.[svc]) diff.push(`خدمة «${svc}»: في الطوارئ ولا وجود لها في أودو`);
+  return diff;
+}
+
+/** يجلب الخريطة من أودو ويُسجّل أيَّ اختلافٍ عن نسخة الطوارئ. */
+export async function warmFlowMap() {
+  if (flowFetching) return ODOO_FLOW;
+  flowFetching = true;
+  try {
+    const map = await odoo.execKw("sharqia.portal.request", "sharqia_flow_map", [[]]);
+    if (!map || !map.categories || !Object.keys(map.categories).length)
+      throw new Error("خريطةُ المسار من أودو فارغة");
+    ODOO_FLOW = { at: Date.now(), ...map };
+    FLOW_DRIFT = compareFlows(map);
+    if (FLOW_DRIFT.length)
+      console.warn("⚠️ اختلافُ مسارِ الاعتماد بين أودو ونسخة الطوارئ:\n  - "
+        + FLOW_DRIFT.join("\n  - "));
+    else console.log("✅ مسارُ الاعتماد: أودو ونسخةُ الطوارئ متطابقتان");
+  } catch (e) {
+    console.warn("⚠️ تعذّرت قراءةُ مسار الاعتماد من أودو — نسخةُ الطوارئ:", e.message);
+  } finally {
+    flowFetching = false;
+  }
+  return ODOO_FLOW;
+}
+
 /** مسار الطلب — والمهمّة بمرافقين تبدأ بمرحلتهم كما في أودو تمامًا.
  *
- *  ⚠️ المسار يُوصف في ثلاثة مواضع (هنا، وportal_request.py، وحزمة الواجهة)،
- *  فأيُّ تعديلٍ هنا يلزم أخويه — واختلافُها يجعل الشاشة تعرض مرحلةً والخادم
- *  يحاسب على أخرى.
+ *  الترتيب: خريطةُ أودو (الخدمةُ ثمّ التصنيف) ← نسخةُ الطوارئ.
  */
 export const flowFor = (category, service, withCompanions = false) => {
-  const base = SERVICE_FLOW[String(service || "").trim()]
-    || FLOW[category] || FLOW.general;
+  const svc = String(service || "").trim();
+  // تجديدٌ في الخلفية بلا انتظار: القارئُ لا يدفع ثمنَ تقادُم الخريطة
+  if (!ODOO_FLOW || Date.now() - ODOO_FLOW.at > FLOW_TTL) {
+    if (!isTestMode()) Promise.resolve().then(warmFlowMap).catch(() => {});
+  }
+  const base = ODOO_FLOW?.services?.[svc]?.flow
+    || (category && ODOO_FLOW?.categories?.[category]?.flow)
+    || SERVICE_FLOW[svc] || FLOW[category] || FLOW.general;
   return withCompanions && !base.includes("companions")
     ? ["companions", ...base] : base;
 };
+
+/** الخريطةُ كما تُرسَل إلى الواجهة (window.Sq9flow) — أو نسخةُ الطوارئ. */
+export const flowMapForClient = () => ({
+  source: ODOO_FLOW ? "odoo" : "fallback",
+  services: Object.fromEntries(Object.entries(
+    ODOO_FLOW?.services || Object.fromEntries(
+      Object.entries(SERVICE_FLOW).map(([k, v]) => [k, { flow: v, sla: 3 }])),
+  ).map(([k, v]) => [k, { flow: v.flow, sla: v.sla }])),
+  categories: Object.fromEntries(Object.entries(
+    ODOO_FLOW?.categories || Object.fromEntries(
+      Object.entries(FLOW).map(([k, v]) => [k, { flow: v, sla: 3 }])),
+  ).map(([k, v]) => [k, { flow: v.flow, sla: v.sla }])),
+  labels: ODOO_FLOW?.labels || null,
+});
 
 // حالات العهدة (hr.custody من Open HRMS + موديل الأدون) → نص عربي
 const CUSTODY_STATE_AR = {
