@@ -723,7 +723,9 @@ function mapEmployee(rec) {
 }
 
 // حالات الطلب المغلقة — لا تظهر في صندوق وارد أحد
-const CLOSED_STATES = ["done", "rejected", "cancelled"];
+// ⚠️ و«admin_done» منها: الخدمةُ الإداريةُ اعتُمدت وأُغلقت ولا أثرَ لها في
+//    أودو. ولو غابت عن هذه القائمة لبقيت في وارد المعتمِدين إلى الأبد.
+const CLOSED_STATES = ["done", "admin_done", "rejected", "cancelled"];
 
 
 // مديرُ القسم صاحبِ المرحلة يعتمدها ولو لم يحمل دورَها.
@@ -4147,7 +4149,7 @@ const actions = {
           e.status = 403;
           throw e;
         }
-        if (["done", "rejected", "cancelled"].includes(rec.state)) {
+        if (CLOSED_STATES.includes(rec.state)) {
           throw new Error(`الطلب ${rec.name} مغلقٌ أصلًا — لا يُلغى.`);
         }
         const kw = {

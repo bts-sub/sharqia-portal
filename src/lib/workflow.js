@@ -98,7 +98,8 @@ function notify(userId, notif) {
 const roleForStage = (stage) => ({ manager: "manager", hr: "hr", finance: "finance", it: "it" }[stage] || null);
 
 export function canActOnStage(user, req) {
-  if (!req || req.status === "done" || req.status === "rejected" || req.status === "cancelled") return false;
+  // ⚠️ و«admin_done» مغلقٌ كـ«done»: خدمةٌ إداريةٌ اعتُمدت وانتهت.
+  if (!req || ["done", "admin_done", "rejected", "cancelled"].includes(req.status)) return false;
   const stage = req.flow[req.stageIndex];
   // إقرار الموظف لا ينوب عنه فيه أحد — ولا الأدمن. لو ناب عنه أحدٌ لفقد
   // الإقرارُ معناه كلَّه، وهو الغرض الوحيد من وجود هذه المرحلة.
