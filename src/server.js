@@ -400,6 +400,13 @@ if (fs.existsSync(frontendPath)) {
   const withFlow = (src) => src.includes("/sq-flow.js") ? src
     : src.replace("</body>",
       `<script src="/sq-flow.js?v=${config.version}" defer></script></body>`);
+
+  // ⚠️ وعهدُ الموظف: خدماتُ «إرجاع» و«فقدان» و«صيانة» و«استبدال» كانت
+  // تُرسَل بلا عهدةٍ مقصودة، فيُنشئ أودو عهدةً جديدةً لكلِّ طلبٍ منها.
+  // والتفصيلُ في public/sq-custody.js.
+  const withCustody = (src) => src.includes("/sq-custody.js") ? src
+    : src.replace("</body>",
+      `<script src="/sq-custody.js?v=${config.version}" defer></script></body>`);
   // ⚠️ وأرقامُ الكاشِ اليدويّة تتبع النسخةَ أيضًا. كانت `?v=2` ثابتةً بيدٍ
   // في وسم كلِّ سكربت، فتعديلُ `push.js` أو `i18n.js` لا يبلغ الأجهزةَ حتى
   // يُبدَّل الرقمُ معه — ونسيانُه لا يشتكي، يبقى الموظفُ على السكربت القديم
@@ -407,8 +414,9 @@ if (fs.existsSync(frontendPath)) {
   const bust = (src) => src.replace(
     /(src="\/(?:viewer|chpw|push|live|i18n)\.js)\?v=[^"]*"/g,
     `$1?v=${config.version}"`);
-  const indexHtml = withFlow(withFresh(withUpdate(withDateFit(withEos(withWipe(withWide(
-    withNavUrl(withSchedule(bust(stamp(fs.readFileSync(frontendPath, "utf8"))))))))))));
+  const indexHtml = withCustody(withFlow(withFresh(withUpdate(withDateFit(withEos(
+    withWipe(withWide(withNavUrl(withSchedule(
+      bust(stamp(fs.readFileSync(frontendPath, "utf8")))))))))))));
   const swSource = stamp(fs.readFileSync(path.join(publicDir, "sw.js"), "utf8"));
   console.log(`📦 نسخة التطبيق المنشورة: ${config.version}`);
 

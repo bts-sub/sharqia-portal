@@ -1150,6 +1150,9 @@ export const flowMapForClient = () => ({
 const CUSTODY_STATE_AR = {
   draft: "مسودة", to_approve: "بانتظار الاعتماد", approved: "مُستلَمة",
   returned: "مُرجَعة", rejected: "مرفوضة",
+  // ⚠️ «مفقودة» حالةٌ أضافها الأدون: بلاغُ الفقدان كان يُنشئ عهدةً ثانية
+  //   بدل أن يسم الأولى، فتظهر على الموظف عهدتان وهو فقَدَ واحدة.
+  lost: "مفقودة",
   assigned: "مُستلَمة", pending: "بانتظار الاعتماد",
 };
 
@@ -1169,7 +1172,9 @@ function mapCustody(rec) {
     purpose: rec.purpose || "",
     status: CUSTODY_STATE_AR[rec.state] || rec.state || "",
     // maint: قاربت أو تجاوزت تاريخ الإرجاع — تُبرز في الواجهة
-    maint: !!(ret && ret <= today && rec.state !== "returned"),
+    maint: !!(ret && ret <= today && !["returned", "lost"].includes(rec.state)),
+    // العهدُ القابلةُ للإرجاع والصيانة: المستلَمةُ وحدَها — لا مُرجَعةٌ ولا مفقودة
+    open: rec.state === "approved",
     // إقرار الموظف بالاستلام: مطلوبٌ لكل عهدةٍ مسلَّمة لم يُقرّ بها بعد
     acked: !!rec.sharqia_ack_on,
     ackOn: rec.sharqia_ack_on || "",
