@@ -10,6 +10,8 @@ import { userPerms, rankOf, isoDate } from "./lib/permissions.js";
 import { isTestMode, profileGateMode, generalGateOpen } from "./lib/settings.js";
 import { readAll, writeAll } from "./lib/store.js";
 import { nearestLocation } from "./lib/geo.js";
+// تحدّي الحيوية يُوقَّع بنفس مفتاح الجلسة — فلا يُصنَع خارجنا
+import { signToken, verifyToken } from "./lib/jwt.js";
 import { NATIONALITIES } from "./lib/nationalities.js";
 import * as FX from "./fixtures.js";
 
@@ -1626,98 +1628,136 @@ async function assertLeaveWindowOpen(params, empId) {
   if (msg) throw new Error(msg);
 }
 
-// ⚠️ الاعتماد من داخل موقع العمل وحده — بقرار الإدارة، وبلا استثناء لأحد.
+// ===========================================================================
+// التعرّف على الوجه في البصمة
 //
-// توقيعُ الاعتماد يُلزم المنشأة: إجازةٌ تُصرف، ومبلغٌ يُدفع، وخطابٌ يخرج
-// باسمها. وكان يُضغط من أيّ مكان في أيّ وقت. فصار يُفحص على الخادم — لا في
-// الشاشة: الواجهةُ تُتجاوز بأداةِ مطوّرٍ أو بنداءٍ مباشر، والقيدُ الذي
-// يُتجاوَز ليس قيدًا.
+// ⚠️ المقارنةُ في أودو لا هنا ولا في الجهاز: الجهازُ يصوّر ويستخرج المتّجه،
+//    والخادمُ يمرّره إلى `sharqia_face_match` فيحكم. ولو حكم الجهازُ لأرسل
+//    «تطابق: نعم» بنداءٍ مباشرٍ بلا كاميرا.
 //
-// ومن رفض خدمةَ الموقع لا يعتمد: لا نُفرّق بين رافضٍ ومعطِّل، فكلاهما لا
-// يُثبت أنّه في مكانه.
-// ⚠️ المستثنَون من قيد المكان — يُقرأون من أودو لا من ملفٍّ عندنا، فالإدارة
-// تستثني وتَرفع الاستثناء من بطاقة المستخدم بلا نشرٍ ولا انتظار.
-// ويُقرأون مرّةً كلَّ دقيقة: الاعتمادُ يُضغط مرّاتٍ في الدقيقة الواحدة.
-let GEO_EXEMPT = { at: 0, val: null };
-async function approveAnywhereLogins() {
-  if (GEO_EXEMPT.val && Date.now() - GEO_EXEMPT.at < 60000) return GEO_EXEMPT.val;
-  let val = new Set();
+// ⚠️ وتحدّي الحيوية (رمشة أو لفّةُ رأس) لا يُصدَّق بعلَمٍ من الجهاز: العَلَمُ
+//    يُرسَل بيدٍ كما يُرسَل بالكاميرا. فالخادمُ يُصدِر تحدّيًا موقَّعًا قصيرَ
+//    الأجل، والجهازُ يردّه معه، ويُفحَص التوقيعُ والأجلُ ويُستهلَك مرّةً
+//    واحدة. وهذا لا يمنع كلَّ تحايلٍ — صورةٌ متحرّكةٌ أمام الكاميرا تمرّ —
+//    لكنّه يمنع أرخصَه وأشيعَه: نداءٌ مكتوبٌ بلا كاميرا أصلًا.
+// ===========================================================================
+const FACE_CHALLENGE_TTL = 120;              // ثانيةً: وقتُ رمشةٍ لا وقتُ رحلة
+const faceUsedChallenges = new Map();        // jti ⇒ انتهاءُ صلاحيته
+
+function faceSweepUsed() {
+  const now = Date.now();
+  for (const [k, exp] of faceUsedChallenges) if (exp < now) faceUsedChallenges.delete(k);
+}
+
+/** تحدٍّ موقَّعٌ قصيرُ الأجل — يُصدره الخادم ويردّه الجهاز مع البصمة. */
+export function issueFaceChallenge(user) {
+  const kinds = ["blink", "turn"];
+  const kind = kinds[Math.floor(Math.random() * kinds.length)];
+  const jti = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  const token = signToken({
+    sub: String(user?.id || user?.login || "?"), face: kind, jti,
+    exp: Math.floor(Date.now() / 1000) + FACE_CHALLENGE_TTL,
+  });
+  return { kind, token, ttl: FACE_CHALLENGE_TTL };
+}
+
+/** يُثبت أنّ التحدّي من عندنا، ولم ينتهِ، ولم يُستعمل من قبل. */
+function faceChallengeOk(user, token) {
+  if (!token) return false;
+  const p = verifyToken(String(token));
+  if (!p || !p.face || !p.jti) return false;
+  if (String(p.sub) !== String(user?.id || user?.login || "?")) return false;
+  faceSweepUsed();
+  if (faceUsedChallenges.has(p.jti)) return false;      // لا يُستعمل مرّتين
+  faceUsedChallenges.set(p.jti, Date.now() + FACE_CHALLENGE_TTL * 1000);
+  return true;
+}
+
+/**
+ * يتحقّق من وجه صاحب البصمة. لا يرمي أبدًا — البصمةُ تُسجَّل على كلّ حال،
+ * وإنّما تُوسَم. ورميُها كان يعني موظفًا واقفًا في بابه لا يستطيع البصم
+ * لأنّ إضاءةَ الممرّ ضعيفة.
+ *
+ * يردّ `{ vals, out }`: `vals` حقولُ أودو التي تُكتب على السجلّ، و`out` ما
+ * يُقال لصاحب الجهاز.
+ */
+async function verifyFace(empId, params, ctx) {
+  const none = { vals: {}, out: null };
   try {
-    const rows = await odoo.execKw("sharqia.portal.user", "sharqia_approve_anywhere_logins", []);
-    val = new Set((rows || []).map((x) => String(x || "").toLowerCase()));
+    const [emp] = await odoo.searchRead("hr.employee", [["id", "=", empId]],
+      await availableFields("hr.employee",
+        ["sharqia_smart_att", "sharqia_face_enrolled", "sharqia_face_consent_on"]),
+      { limit: 1 });
+    if (!emp) return none;
+
+    // ⚠️ الغلافُ العامّ لا الدالّةُ الخاصّة: أودو يمنع نداءَ ما يبدأ بشرطةٍ
+    //    سفليةٍ عن بُعد، فنداؤها يُردّ بخطأٍ لا يفهمه صاحبُ الجهاز.
+    const conf = await odoo.execKw("hr.employee", "sharqia_face_conf", [[]]);
+    // الميزةُ مطفأةٌ، أو الموظفُ ليس من أهل «الحضور الذكي» → لا تحقُّقَ ولا وسم
+    if (!conf?.enabled || !emp.sharqia_smart_att) return none;
+
+    const mark = (state, note, score = 0, photo = null) => ({
+      vals: {
+        sharqia_face_state: state,
+        sharqia_face_score: score,
+        ...(note ? { sharqia_face_note: String(note).slice(0, 120) } : {}),
+        ...(photo ? { sharqia_face_photo: photo,
+          sharqia_face_photo_on: isoToOdooDt(new Date().toISOString()) } : {}),
+      },
+      out: { state, score, note: note || "" },
+    });
+
+    // ⚠️ من لم يوافق أو لم يُسجَّل وجهُه بعدُ لا يُمنع من البصم: الميزةُ
+    //    تُفعَّل على المنشأة كلِّها في يومٍ واحد، والتسجيلُ يتدرّج. فيُوسَم
+    //    «بدون تحقّق وجه» ويُدعى إلى التسجيل في ردّ النداء.
+    if (!emp.sharqia_face_consent_on) return mark("skipped", "بلا موافقة");
+    if (!emp.sharqia_face_enrolled) return mark("skipped", "لم يُسجَّل وجهُه بعد");
+
+    // الجهازُ القديم: لا كاميرا، أو لم تُحمَّل المكتبة
+    if (params?.faceUnavailable) {
+      return mark("skipped", String(params.faceReason || "تعذّر التحقّق على الجهاز"));
+    }
+
+    const vec = Array.isArray(params?.faceEmbedding) ? params.faceEmbedding : null;
+    if (!vec) return mark("skipped", "لم تصل بصمةُ وجه");
+
+    if (!faceChallengeOk(ctx?.user, params?.faceChallenge)) {
+      // ⚠️ تحدٍّ مفقودٌ أو منتهٍ أو مُعادٌ استعمالُه: لا يُقبل بوصفه تطابقًا،
+      //    ولا يُسقِط البصمة. يُراجَع بشرٌ ما لا يُثبته الجهاز.
+      return mark("review", "تحدّي الحيوية غير صالح", 0,
+        params?.facePhoto || null);
+    }
+
+    const res = await odoo.execKw("hr.employee", "sharqia_face_match",
+      [[empId], vec]);
+    const matched = Array.isArray(res) ? !!res[0] : false;
+    const score = Array.isArray(res) ? Number(res[1]) || 0 : 0;
+    const why = Array.isArray(res) ? String(res[2] || "") : "";
+    if (matched) return mark("ok", "", score);
+    return mark("review", why === "ok" ? "درجةُ التطابق دون العتبة" : why,
+      score, params?.facePhoto || null);
   } catch (e) {
-    // الموديول لم يُحدَّث بعد: يبقى القيدُ على الجميع كما هو، ولا يُفتح بابٌ
-    // بسبب عطلٍ عندنا — فالخطأ هنا يكون في جانب التشدّد لا التساهل.
-    console.warn("⚠️ تعذّرت قراءة المستثنَين من قيد المكان:", e.message);
-    val = GEO_EXEMPT.val || new Set();
-  }
-  GEO_EXEMPT = { at: Date.now(), val };
-  return val;
-}
-
-async function assertApprovalPlace(params, ctx) {
-  const on = await geofenceApprovalsOn();
-  if (!on) return;
-
-  const login = String(ctx?.user?.login || "").toLowerCase();
-  if (login && (await approveAnywhereLogins()).has(login)) return;
-
-  const lat = Number(params?.lat ?? params?.latitude);
-  const lng = Number(params?.lng ?? params?.longitude);
-  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-    const e = new Error(
-      "الاعتماد لا يتمّ إلا من داخل موقع العمل. فعّل خدمة الموقع واسمح " +
-      "للتطبيق بها ثمّ أعد المحاولة.");
-    e.code = "GEO_REQUIRED";
-    throw e;
-  }
-  const { data } = await runAction("location.list", {}, ctx);
-  const locs = (data && data.records) || [];
-  if (!locs.length) {
-    // لا نطاقات مضبوطة: المنعُ هنا يوقف العمل كلَّه بلا ذنب، والتنبيه يكفي
-    console.warn("⚠️ الاعتماد المكاني مفعَّل ولا نطاقات مضبوطة في أودو — مُرّ الاعتماد.");
-    return;
-  }
-  const near = nearestLocation(lat, lng, locs);
-  if (!near) throw new Error("تعذّر مطابقة موقعك بأيّ نطاق عمل.");
-
-  const acc = Number(params?.accuracy);
-  const maxAcc = near.location.max_accuracy_m || 150;
-  if (Number.isFinite(acc) && acc > maxAcc) {
-    const e = new Error(
-      `دقة تحديد موقعك ${Math.round(acc)}م والحدّ المسموح ${maxAcc}م. ` +
-      "اقترب من نافذة أو مكانٍ مكشوف ثمّ أعد المحاولة.");
-    e.code = "GEO_ACCURACY";
-    throw e;
-  }
-  const SLACK_MAX = 50;
-  const slack = Number.isFinite(acc) ? Math.min(Math.round(acc), SLACK_MAX) : 0;
-  const inside = near.within || near.distance - slack <= (near.location.radius_m || 0);
-  if (!inside) {
-    const e = new Error(
-      `الاعتماد من داخل موقع العمل فقط — أنت على بُعد ${near.distance} متر من ` +
-      `«${near.location.name}» (النطاق ${near.location.radius_m || 0}م).`);
-    e.code = "GEO_OUTSIDE";
-    throw e;
+    // ⚠️ عطلٌ عندنا لا يمنع موظفًا من البصم، ولا يُسجَّل تطابقًا كاذبًا.
+    console.warn("⚠️ تعذّر التحقّق من الوجه:", e.message);
+    return { vals: { sharqia_face_state: "skipped",
+      sharqia_face_note: "تعذّر التحقّق على الخادم" },
+    out: { state: "skipped", score: 0, note: "تعذّر التحقّق على الخادم" } };
   }
 }
 
-// مفتاحُ التشغيل في أودو (الإعدادات) — يُقرأ مرّةً كلَّ دقيقةٍ لا مع كلّ ضغطة
-let GEO_ON = { at: 0, val: null };
-async function geofenceApprovalsOn() {
-  if (Date.now() - GEO_ON.at < 60000 && GEO_ON.val !== null) return GEO_ON.val;
-  let val = false;
-  try {
-    const raw = await odoo.execKw("ir.config_parameter", "get_param",
-      ["sharqia_portal.approve_inside_location_only"]);
-    val = ["1", "true", "True", "yes"].includes(String(raw));
-  } catch (e) {
-    console.warn("⚠️ تعذّرت قراءة مفتاح الاعتماد المكاني:", e.message);
-    val = false;
-  }
-  GEO_ON = { at: Date.now(), val };
-  return val;
-}
+// ⚠️ قيدُ المكان للبصمة وحدَها.
+//
+//   كان الاعتمادُ يُمنع من خارج موقع العمل: ثلاثُ دوالٍّ تقرأ مفتاحًا من
+//   الإعدادات وقائمةَ مستثنَين من بطاقات المستخدمين، ثمّ تُطابق الموقعَ
+//   بالنطاقات. وقرَّرت الإدارةُ أنّ المعتمِدين يعتمدون من أيِّ مكان:
+//   المديرُ في اجتماعٍ خارج المصنع، والماليةُ في البنك، ومديرُ الموارد
+//   في جولة — وتعليقُ طلبِ موظفٍ حتى يعود أحدُهم إلى مكتبه ليس قيدًا
+//   على المعتمِد بل على صاحب الطلب.
+//
+//   فحُذف القيدُ من مسار الاعتماد كلِّه، وبقي حيث يعني شيئًا: البصمةُ
+//   (attendance.punch) — فهي وحدَها ما يُثبت الحضورَ في مكانه.
+//
+// ⚠️ وتقديمُ الطلبات لم يكن مقيَّدًا أصلًا، ولا يُقيَّد.
 
 // ---------------------------------------------------------------------------
 // مواعيدُ كلِّ إجازةٍ بحسب طبيعتها
@@ -3436,6 +3476,11 @@ const actions = {
           ...(params.device ? { [`${dir}_browser`]: String(params.device).slice(0, 120) } : {}),
         });
 
+        // ⚠️ الوجهُ بعد النطاق لا قبله: من كان خارج موقعه لا يُسأل عن وجهه
+        //    أصلًا — فالسؤالُ الأوّل «أين أنت؟» لا «من أنت؟». وترتيبُ
+        //    الرسائل هو ما يفهمه صاحبُ الجهاز: رسالةُ موقعٍ ثمّ رسالةُ وجه.
+        const face = await verifyFace(empId, params, ctx);
+
         if (params.op === "in") {
           const openNow = await odoo.searchRead("hr.attendance",
             [["employee_id", "=", empId], ["check_out", "=", false]],
@@ -3467,9 +3512,11 @@ const actions = {
               x_accuracy_m: Number.isFinite(acc) ? Math.round(acc) : 0,
               x_distance_m: near.distance,
               ...(photo ? { x_photo: photo } : {}),
+              ...face.vals,
             }),
           });
-          return { odooId: id, op: "in", at: now, location: near.location.name, distance: near.distance };
+          return { odooId: id, op: "in", at: now, location: near.location.name,
+            distance: near.distance, face: face.out };
         }
 
         const open = await odoo.searchRead("hr.attendance",
@@ -3484,11 +3531,74 @@ const actions = {
             x_out_accuracy_m: Number.isFinite(acc) ? Math.round(acc) : 0,
             x_out_distance_m: near.distance,
             ...(photo ? { x_out_photo: photo } : {}),
+            ...face.vals,
           }),
         });
-        return { odooId: open[0].id, op: "out", at: now, location: near.location.name, distance: near.distance };
+        return { odooId: open[0].id, op: "out", at: now, location: near.location.name,
+          distance: near.distance, face: face.out };
       },
       async () => ({ odooId: Math.floor(Math.random() * 9000) + 1000, op: params.op }),
+      { forceLiveErrors: true }
+    );
+  },
+
+  // ---- الحضور الذكي بالوجه: الحالة والتسجيل والسحب ----
+  //
+  // ⚠️ كلُّها على صاحب الجلسة وحدَه: رقمُ الموظف يُقرأ من الجلسة لا من
+  //    الحمولة، فلا يُسجَّل وجهٌ باسم غيره ولا يُمحى وجهُ أحد.
+  async "face.status"(params, ctx) {
+    const empId = ctx?.user?.odooEmployeeId;
+    return withOdoo(
+      async () => {
+        if (!empId) return { eligible: false, enabled: false, reason: "unlinked" };
+        return await odoo.execKw("hr.employee", "sharqia_face_status", [[empId]]);
+      },
+      async () => ({ eligible: false, enabled: false }),
+      { emptyOnError: () => ({ eligible: false, enabled: false, unavailable: true }) }
+    );
+  },
+
+  async "face.consent"(params, ctx) {
+    const empId = ctx?.user?.odooEmployeeId;
+    if (!empId) throw new Error("حسابك غير مربوط بملفك الوظيفي.");
+    return withOdoo(
+      async () => {
+        await odoo.execKw("hr.employee", "sharqia_face_consent",
+          [[empId], ctx?.user?.name || ""]);
+        return { ok: true };
+      },
+      async () => ({ ok: true }),
+      { forceLiveErrors: true }
+    );
+  },
+
+  async "face.enroll"(params, ctx) {
+    const empId = ctx?.user?.odooEmployeeId;
+    if (!empId) throw new Error("حسابك غير مربوط بملفك الوظيفي.");
+    const samples = Array.isArray(params?.samples) ? params.samples : [];
+    if (samples.length < 3)
+      throw new Error("يلزم ثلاثُ لقطاتٍ لوجهك — صوّر مرّةً أخرى.");
+    return withOdoo(
+      async () => {
+        await odoo.execKw("hr.employee", "sharqia_face_enroll",
+          [[empId], samples, ctx?.user?.name || ""]);
+        return { ok: true };
+      },
+      async () => ({ ok: true }),
+      { forceLiveErrors: true }
+    );
+  },
+
+  async "face.withdraw"(params, ctx) {
+    const empId = ctx?.user?.odooEmployeeId;
+    if (!empId) throw new Error("حسابك غير مربوط بملفك الوظيفي.");
+    return withOdoo(
+      async () => {
+        await odoo.execKw("hr.employee", "sharqia_face_forget",
+          [[empId], ctx?.user?.name || "", true]);
+        return { ok: true };
+      },
+      async () => ({ ok: true }),
       { forceLiveErrors: true }
     );
   },
@@ -3940,7 +4050,8 @@ const actions = {
   async "request.approve"(params, ctx) {
     return withOdoo(
       async () => {
-        await assertApprovalPlace(params, ctx);
+        // ⚠️ ولا قيدَ مكانٍ هنا: المعتمِدون يعتمدون من أيِّ مكان بقرار
+        //    الإدارة. والقيدُ باقٍ في البصمة وحدَها.
         // اسم المعتمِد للسجل، وحسابه ليُطبع توقيعه المحفوظ على الخطاب الصادر
         await odoo.execKw("sharqia.portal.request", "action_approve", [[params.id]],
           { context: {

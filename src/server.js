@@ -407,6 +407,13 @@ if (fs.existsSync(frontendPath)) {
   const withCustody = (src) => src.includes("/sq-custody.js") ? src
     : src.replace("</body>",
       `<script src="/sq-custody.js?v=${config.version}" defer></script></body>`);
+
+  // ⚠️ الحضورُ الذكيُّ بالوجه: شاشةُ البصمة في الحزمة، فيُعترَض نداؤها —
+  // تحدّي حيويةٍ ثمّ بصمةُ وجهٍ تُضاف إلى الحمولة، والحكمُ في أودو. ومن
+  // تعذّر عليه ذلك تمضي بصمتُه موسومةً. والتفصيلُ في public/sq-face.js.
+  const withFace = (src) => src.includes("/sq-face.js") ? src
+    : src.replace("</body>",
+      `<script src="/sq-face.js?v=${config.version}" defer></script></body>`);
   // ⚠️ وأرقامُ الكاشِ اليدويّة تتبع النسخةَ أيضًا. كانت `?v=2` ثابتةً بيدٍ
   // في وسم كلِّ سكربت، فتعديلُ `push.js` أو `i18n.js` لا يبلغ الأجهزةَ حتى
   // يُبدَّل الرقمُ معه — ونسيانُه لا يشتكي، يبقى الموظفُ على السكربت القديم
@@ -414,9 +421,9 @@ if (fs.existsSync(frontendPath)) {
   const bust = (src) => src.replace(
     /(src="\/(?:viewer|chpw|push|live|i18n)\.js)\?v=[^"]*"/g,
     `$1?v=${config.version}"`);
-  const indexHtml = withCustody(withFlow(withFresh(withUpdate(withDateFit(withEos(
-    withWipe(withWide(withNavUrl(withSchedule(
-      bust(stamp(fs.readFileSync(frontendPath, "utf8")))))))))))));
+  const indexHtml = withFace(withCustody(withFlow(withFresh(withUpdate(withDateFit(
+    withEos(withWipe(withWide(withNavUrl(withSchedule(
+      bust(stamp(fs.readFileSync(frontendPath, "utf8"))))))))))))));
   const swSource = stamp(fs.readFileSync(path.join(publicDir, "sw.js"), "utf8"));
   console.log(`📦 نسخة التطبيق المنشورة: ${config.version}`);
 
@@ -473,6 +480,17 @@ if (fs.existsSync(frontendPath)) {
     app.get("/eos", requireAuth, (req, res) => {
       res.set("Cache-Control", "no-cache");
       res.sendFile(eosHtml);
+    });
+  }
+
+  // ⚠️ تسجيلُ الوجه صفحةٌ مستقلّة: الموافقةُ نصٌّ يُقرأ قبل أن يُصوَّر أحد،
+  // والتصويرُ ثلاثُ لقطاتٍ بكاميرا — وكلاهما لا يُضاف إلى حزمةٍ مبنيّةٍ بلا
+  // مصدر. والتفصيلُ في public/face.html.
+  const faceHtml = path.join(publicDir, "face.html");
+  if (fs.existsSync(faceHtml)) {
+    app.get("/face", requireAuth, (req, res) => {
+      res.set("Cache-Control", "no-cache");
+      res.sendFile(faceHtml);
     });
   }
   if (fs.existsSync(supportHtml)) {

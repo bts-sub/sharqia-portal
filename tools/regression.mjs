@@ -431,6 +431,50 @@ check('overtime-times', 'العملُ الإضافيُّ له بدايةٌ ون�
     has(BUNDLE, 'u9("بدايةُ العمل الإضافي ونهايتُه لا يكونان وقتًا واحدًا.")')],
 ]);
 
+// ⚠️ الحضورُ الذكيُّ بالوجه: الحكمُ في أودو لا في الجهاز، وتحدّي الحيوية
+//   موقَّعٌ من الخادم. ولو صُدِّق عَلَمٌ من الجهاز لأرسل «تطابق: نعم» بنداءٍ
+//   مكتوبٍ بلا كاميرا — وهي أرخصُ حيلةٍ وأشيعُها.
+check('face-attendance', 'الوجهُ يُحكَم عليه في أودو لا في الجهاز', [
+  ['المتّجهُ يُقارَن في أودو',
+    has(ACTIONS, 'odoo.execKw("hr.employee", "sharqia_face_match"')],
+  ['والإعداداتُ تُقرأ بغلافٍ عامٍّ لا بدالّةٍ خاصّة',
+    has(ACTIONS, '"sharqia_face_conf"') && !has(ACTIONS, '"_sharqia_face_conf"')],
+  ['وتحدّي الحيوية موقَّعٌ ويُستهلَك مرّةً',
+    has(ACTIONS, 'export function issueFaceChallenge')
+    && has(ACTIONS, 'faceUsedChallenges.has(p.jti)')],
+  ['ولا يُسقِط عطلٌ بصمةَ موظف',
+    has(ACTIONS, 'sharqia_face_state: "skipped"')],
+  ['والنطاقُ قبل الوجه',
+    ACTIONS.indexOf('const face = await verifyFace(') >
+      ACTIONS.indexOf('const near = nearestLocation(lat, lng, locs)')],
+  ['وsq-face.js محقونٌ يعترض نداء البصمة',
+    has(SERVER, 'withFace') && has(SERVER, '/sq-face.js')
+    && has(read('public/sq-face.js'), '/api/attendance/punch')],
+  ['وصفحةُ التسجيل تطلب الموافقة قبل أيِّ تصوير',
+    has(read('public/face.html'), '/api/face/consent')
+    && has(read('public/face.html'), 'لا تُحفَظ صورةُ وجهك مرجعًا')],
+  ['والمكتبةُ محلّيةٌ لا من شبكةٍ خارجية',
+    has(read('public/sq-face.js'), '"/vendor/human/human.js"')
+    && !has(read('public/sq-face.js'), 'https://cdn')
+    && !has(read('public/face.html'), 'https://cdn')],
+]);
+
+// ⚠️ قيدُ المكان كان على الاعتماد: المديرُ في اجتماعٍ خارج المصنع لا يعتمد،
+//   والماليةُ في البنك لا تعتمد — فيُعلَّق طلبُ الموظف حتى يعود أحدُهم إلى
+//   مكتبه. وقرَّرت الإدارةُ فتحَه للجميع، وبقي القيدُ في البصمة وحدَها.
+//   فإن عاد إلى الاعتماد يومًا سقط هذا العقد.
+check('approve-anywhere', 'الاعتمادُ من أيِّ مكان، والقيدُ للبصمة وحدَها', [
+  ['لا حارسَ مكانٍ في مسار الاعتماد',
+    !has(ACTIONS, 'assertApprovalPlace')
+    && !has(ACTIONS, 'geofenceApprovalsOn')
+    && !has(ACTIONS, 'approve_inside_location_only')],
+  ['والبصمةُ ما زالت تُطابَق بالنطاق',
+    countOf(ACTIONS, 'nearestLocation(lat, lng, locs)') === 1
+    && has(ACTIONS, 'تم رصد موقع مزيّف — لا يمكن تسجيل الحضور.')],
+  ['وتقديمُ الطلبات غيرُ مقيَّدٍ بمكان',
+    !has(read('src/routes/requests.js'), 'GEO_')],
+]);
+
 // ⚠️ الخدماتُ الإداريةُ كانت تُغلق «تم التنفيذ» — ترقيةٌ لم تُكتب في بطاقة
 //   الموظف، ودورةٌ لم تُسجَّل في سجلّه، واستقالةٌ لم تُنهِ شيئًا. والحالةُ
 //   الجديدةُ إلى جانب «done» لا بدلًا منها، فالسجلّاتُ القائمةُ كما هي.
