@@ -421,9 +421,19 @@ if (fs.existsSync(frontendPath)) {
   const bust = (src) => src.replace(
     /(src="\/(?:viewer|chpw|push|live|i18n)\.js)\?v=[^"]*"/g,
     `$1?v=${config.version}"`);
-  const indexHtml = withFace(withCustody(withFlow(withFresh(withUpdate(withDateFit(
+  // ⚠️ حاجزُ الكلمة الأوليّة: الخادمُ يَردُّ كلَّ مسارٍ بـ403 ما دام الحاجزُ
+  // قائمًا — وهذا هو المنعُ. وهذه الطبقةُ وجهُه، فبلاها يرى الموظفُ تطبيقًا
+  // يَرفض كلَّ شيءٍ بلا سببٍ مفهوم. والتفصيلُ في public/sq-pw.js.
+  //
+  // ⚠️ وهو آخرُ المحقونين عمدًا: يلفُّ `fetch` كما يلفُّه sq-face، فيلزم أن
+  // يكون الأخيرَ ليرى ردودَ من قبله — وهو من يُقرّر إن كان التطبيقُ يُستعمل
+  // أصلًا، فلا معنى لأن يسبقه غيرُه في القرار.
+  const withPw = (src) => src.includes("/sq-pw.js") ? src
+    : src.replace("</body>",
+      `<script src="/sq-pw.js?v=${config.version}" defer></script></body>`);
+  const indexHtml = withPw(withFace(withCustody(withFlow(withFresh(withUpdate(withDateFit(
     withEos(withWipe(withWide(withNavUrl(withSchedule(
-      bust(stamp(fs.readFileSync(frontendPath, "utf8"))))))))))))));
+      bust(stamp(fs.readFileSync(frontendPath, "utf8")))))))))))))));
   const swSource = stamp(fs.readFileSync(path.join(publicDir, "sw.js"), "utf8"));
   console.log(`📦 نسخة التطبيق المنشورة: ${config.version}`);
 
@@ -537,7 +547,13 @@ if (fs.existsSync(frontendPath)) {
 app.use((err, req, res, next) => {
   const status = err instanceof AppError ? err.status : 500;
   if (status >= 500) console.error("❌", err);
-  res.status(status).json({ error: err.message || "خطأ غير متوقّع" });
+  // ⚠️ و`code` يخرج مع الرسالة: الواجهةُ تحتاج أن تُفرّق «غيّر كلمتك أوّلًا»
+  //    عن «لا تملك الصلاحية» — وكلاهما 403 ورسالةٌ عربيّة. والتفريقُ
+  //    بمقارنة نصِّ الرسالة يَكسِر أوّلَ ما تُحرَّر كلمةٌ فيها.
+  res.status(status).json({
+    error: err.message || "خطأ غير متوقّع",
+    ...(err.code ? { code: err.code } : {}),
+  });
 });
 
 async function start() {

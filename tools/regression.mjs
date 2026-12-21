@@ -803,6 +803,39 @@ check('custody-asset', 'العهدةُ الجديدةُ تُفتح على أصل
   ['والأصلُ يُقرأ مع عهد الموظف', has(ACTIONS, '"custody_property_id", "equipment_id"')],
 ]);
 
+// ⚠️ حاجزُ الكلمة الأوليّة. الحساباتُ المفتوحةُ دفعةً كلمتُها الأوليّةُ هي
+//   الرقمُ الوظيفيُّ نفسُه، أي أنّ كلَّ من يعرف رقمَ زميلٍ يدخل بحسابه حتى
+//   يُغيّرها ذاك. فالمنعُ في الخادم لا في الشاشة، وعلى البابين لا على باب.
+const AUTHMW = read('src/middleware/auth.js') || '';
+const AUTHRT = read('src/routes/auth.js') || '';
+check('password-gate', 'لا شاشةَ قبل تغيير الكلمة الأوليّة', [
+  ['الحاجزُ في حارس الجلسة فيُغلق كلَّ المسارات دفعةً',
+    has(AUTHMW, 'user.mustChangePassword && gateBlocks(req)')
+    && has(AUTHMW, 'PASSWORD_CHANGE_REQUIRED')],
+  ['والمسموحُ ثلاثةٌ لا غير',
+    has(AUTHMW, '"/api/me", "/api/change-password", "/api/logout"')],
+  ['والتجزئةُ لا تُدفَع ما دام الحاجزُ قائمًا — وإلّا فُتح بابُ الجوّال بالأوليّة',
+    has(AUTHRT, 'if (!user.mustChangePassword) {')],
+  ['وتُدفَع بعد التغيير فلا يبقى بابُ الجوّال مغلقًا',
+    has(AUTHRT, 'pushApiHash(user.login, nextPw)')],
+  ['والجديدةُ ليست الرقمَ الوظيفيَّ ولا اسمَ الدخول',
+    has(AUTHRT, 'same(nextPw, user.login) || same(nextPw, user.empNo)')],
+  ['والحاجزُ يُرفع مع الكلمة في كتابةٍ واحدة',
+    has(AUTHRT, 'setPassword(user.login, nextPw, { mustChange: false })')
+    && has(read('src/lib/users.js') || '', 'u.mustChangePassword = !!opts.mustChange')],
+  ['والقفلُ من أودو لا من هذا الخادم — فالبابان يقرآن حالةً واحدة',
+    has(AUTHRT, 'portal_login_gate') && has(AUTHRT, 'portal_login_failed')
+    && has(AUTHRT, 'portal_login_ok')],
+  ['وتعذُّرُ أودو يفتح لا يَقفِل',
+    has(AUTHRT, 'return false;                      // يفتح لا يَقفِل')],
+  ['والعدُّ على الفاشل وحدَه', has(AUTHRT, 'noteLoginFailed(login);')],
+  ['وشاشةُ التغيير موجودةٌ ومحقونة',
+    !!read('public/sq-pw.js') && has(SERVER, '/sq-pw.js?v=')],
+  ['ومحقونةٌ أخيرًا فترى ردودَ من قبلها', has(SERVER, 'withPw(withFace(')],
+  ['ورمزُ الخطأ يصل الواجهةَ فلا تُقارَن الرسائلُ بنصوصها',
+    has(SERVER, '...(err.code ? { code: err.code } : {})')],
+]);
+
 // ── التقرير ───────────────────────────────────────────────────────────
 let bad = 0;
 for (const r of results) {

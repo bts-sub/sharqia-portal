@@ -23,7 +23,7 @@ export function findById(id) {
   return readAll(COLLECTION).find((u) => u.id === id) || null;
 }
 
-export async function createUser({ login, password, name, role = "employee", odooEmployeeId = null, empNo = null, dept = "", branch = "" }) {
+export async function createUser({ login, password, name, role = "employee", odooEmployeeId = null, empNo = null, dept = "", branch = "", mustChangePassword = false }) {
   if (!login || !password) throw new Error("login و password مطلوبان");
   if (!ROLES.includes(role)) throw new Error(`دور غير معروف: ${role} (المتاح: ${ROLES.join(", ")})`);
   const all = readAll(COLLECTION);
@@ -38,6 +38,8 @@ export async function createUser({ login, password, name, role = "employee", odo
     dept,
     branch,
     status: "active",
+    // حاجزُ الكلمة الأوليّة: لا يصل صاحبُه أيَّ شاشةٍ حتى يُغيّرها.
+    mustChangePassword: !!mustChangePassword,
     passwordHash: await bcrypt.hash(password, 10),
     createdAt: new Date().toISOString(),
     lastLogin: null,
@@ -53,11 +55,16 @@ export async function verifyPassword(user, password) {
   return bcrypt.compare(password, user.passwordHash);
 }
 
-export async function setPassword(login, newPassword) {
+// ⚠️ الحاجزُ يُضبَط مع الكلمة لا بعدها بنداءٍ ثانٍ: لو كُتبت الكلمةُ ثمّ
+//    انقطع ما بعدها لبقي الحسابُ بكلمةٍ أوليّةٍ بلا حاجز — وهي أسوأُ حالة.
+export async function setPassword(login, newPassword, opts = {}) {
   const all = readAll(COLLECTION);
   const u = all.find((x) => x.login.toLowerCase() === login.toLowerCase());
   if (!u) throw new Error("المستخدم غير موجود");
   u.passwordHash = await bcrypt.hash(newPassword, 10);
+  if (Object.prototype.hasOwnProperty.call(opts, "mustChange")) {
+    u.mustChangePassword = !!opts.mustChange;
+  }
   writeAll(COLLECTION, all);
   return true;
 }
@@ -82,16 +89,21 @@ export function updateByLogin(login, patch) {
 }
 
 // إنشاء أو تحديث مستخدم قادم من Odoo (منصّة التحكّم). كلمة مرور مؤقتة عند الإنشاء.
-export async function upsertFromOdoo({ login, name, role = "employee", status = "active", odooEmployeeId = null, empNo = null, dept = "", branch = "" }) {
+export async function upsertFromOdoo({ login, name, role = "employee", status = "active", odooEmployeeId = null, empNo = null, dept = "", branch = "", mustChangePassword }) {
   if (!login) throw new Error("login مطلوب");
   const existing = findByLogin(login);
   const st = status === "suspended" ? "suspended" : "active";
   if (existing) {
-    return updateByLogin(login, { name: name || existing.name, role, status: st, odooEmployeeId, empNo, dept, branch });
+    const patch = { name: name || existing.name, role, status: st, odooEmployeeId, empNo, dept, branch };
+    // ⚠️ ولا يُلمَس حاجزُ حسابٍ قائمٍ إلا إن أرسله أودو صراحةً: المزامنةُ
+    //    الدوريّةُ تمرّ على كلّ الحسابات، فقيمةٌ افتراضيّةٌ هنا تُلزم من
+    //    غيّر كلمتَه من شهورٍ بتغييرها مرّةً أخرى بلا سبب.
+    if (mustChangePassword !== undefined) patch.mustChangePassword = !!mustChangePassword;
+    return updateByLogin(login, patch);
   }
   // إنشاء بكلمة مرور مؤقتة عشوائية (تُصفَّر لاحقًا عبر reset-password من Odoo)
   const bytes = (await import("crypto")).randomBytes(12).toString("base64url");
-  const created = await createUser({ login, password: bytes, name, role, odooEmployeeId, empNo, dept, branch });
+  const created = await createUser({ login, password: bytes, name, role, odooEmployeeId, empNo, dept, branch, mustChangePassword: !!mustChangePassword });
   if (st === "suspended") updateByLogin(login, { status: "suspended" });
   return created;
 }
