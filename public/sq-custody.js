@@ -49,4 +49,46 @@
   }
 
   schedule();
+
+  // ── الأصولُ الشاغرةُ لعهدةٍ جديدة ──────────────────────────────────
+  //
+  // ⚠️ قائمةٌ ثانيةٌ ومسارٌ ثانٍ، ولا تُخلَط بالأولى: الأولى عهدُ الموظف
+  //    (ما في يده) والثانيةُ أصولُ الشركة الشاغرة (ما يصحُّ أن يُسلَّم).
+  //    وخلطُهما يجعله يفتح عهدةً جديدةً على ما هو في عهدته أصلًا.
+  //
+  // ⚠️ والترشيحُ في أودو لا هنا: الدالّةُ هناك تستبعد خارجَ الخدمة والمفقودَ
+  //    وما هو في عهدةٍ مفتوحةٍ لغيره. وأودو يُعيد الفحصَ عند الاعتماد، فلو
+  //    شُغل الأصلُ بين فتح النموذج وإرساله امتنع الطلبُ وقيل السبب.
+  var aTries = [1500, 8000, 25000];
+  var aAt = 0;
+
+  function pullAssets() {
+    fetch("/api/custody/assets", { credentials: "same-origin", cache: "no-store" })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (j) {
+        var rows = j && j.records;
+        if (Array.isArray(rows) && rows.length) {
+          window.Sq9assets = rows.map(function (a) {
+            return {
+              id: a.id, name: a.name || "أصل", code: a.code || "",
+              location: a.location || "",
+            };
+          });
+          return;
+        }
+        // فارغةٌ قد تكون حقيقةً (لا أصولَ شاغرة) وقد تكون تعذُّرًا. فتُعاد
+        // المحاولةُ مرّاتٍ ثمّ تُترك فارغةً — والنموذجُ يُخفي المنتقيَ حينئذٍ
+        // ويمشي بالسلوك القديم، فلا يُحبَس أحدٌ عن طلب عهدة.
+        if (!window.Sq9assets) window.Sq9assets = [];
+        if (aAt < aTries.length) scheduleAssets();
+      })
+      .catch(function () {
+        if (!window.Sq9assets) window.Sq9assets = [];
+        if (aAt < aTries.length) scheduleAssets();
+      });
+  }
+
+  function scheduleAssets() { setTimeout(pullAssets, aTries[aAt++]); }
+
+  scheduleAssets();
 }());

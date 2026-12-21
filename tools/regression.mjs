@@ -773,6 +773,36 @@ check('iban', 'الآيبانُ لا يمرّ على المدير المباشر
     has(BUNDLE, 'personal:{flow:["hr","done"]')],
 ]);
 
+// ⚠️ العهدةُ على أصلٍ بعينه لا على اسمٍ مكتوب. كانت «عهدة جديدة» تُرسَل
+//   بنوعٍ نصيّ («لابتوب»)، فيُنشئ أودو صنفًا بهذا الاسم ويفتح عليه عهدة —
+//   فلا يُعرف أيُّ جهازٍ في يد الموظف، ولا تظهر العهدةُ على بطاقة الأصل،
+//   ولا تعرف الصيانةُ ما تُصلح.
+check('custody-asset', 'العهدةُ الجديدةُ تُفتح على أصلٍ مختار', [
+  ['منتقي الأصل في كتلة «عهدة جديدة»',
+    has(BUNDLE, 'label:"الأصل المطلوب *"') && has(BUNDLE, 'onChange:U("equipmentId")')],
+  ['ويقرأ الأصولَ الشاغرةَ من الخادم لا من عهد الموظف',
+    has(BUNDLE, 'window.Sq9assets')],
+  ['ولا إرسالَ بلا أصلٍ ما دامت القائمةُ غيرَ فارغة',
+    has(BUNDLE, 'اختر الأصل المطلوب من قائمة الأصول الشاغرة')],
+  ['والمنتقي يختفي إن خلت القائمةُ فلا يُحبَس أحدٌ عن طلب عهدة',
+    has(BUNDLE, 'window.Sq9assets)||[]).length>0?')],
+  ['وملفُّ العهد يجلب الأصولَ ومحقونٌ في الصفحة',
+    has(read('public/sq-custody.js') || '', '/api/custody/assets')
+    && has(SERVER, '/sq-custody.js?v=')],
+  ['ومسارُ الأصول قبل مسارات المعرّف فلا يُلتقَط «assets» رقمَ عهدة',
+    (() => {
+      const f = read('src/routes/employee.js') || '';
+      const a = f.indexOf('"/custody/assets"');
+      const b = f.indexOf('"/custody/:id/receipt"');
+      return a > 0 && b > 0 && a < b;
+    })()],
+  ['والفعلُ يُرشِّح في أودو لا في البوابة',
+    has(ACTIONS, 'sharqia_assignable_equipment')],
+  ['واسمُ العهدة يُقرأ من الأصل قبل الصنف',
+    has(ACTIONS, 'rec.equipment_id?.[1] || rec.custody_property_id?.[1]')],
+  ['والأصلُ يُقرأ مع عهد الموظف', has(ACTIONS, '"custody_property_id", "equipment_id"')],
+]);
+
 // ── التقرير ───────────────────────────────────────────────────────────
 let bad = 0;
 for (const r of results) {

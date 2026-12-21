@@ -1169,7 +1169,11 @@ function mapCustody(rec) {
   const ret = rec.return_date || rec.renew_date || "";
   return {
     id: rec.id,
-    name: rec.custody_property_id?.[1] || rec.name || "عهدة",
+    // ⚠️ الأصلُ أوّلًا ثمّ الصنف: العهدةُ على أصلٍ بعينه تترك «ممتلك
+    //   العهدة» فارغًا، فلو قُرئ الصنفُ أوّلًا لرأى الموظفُ رقمَ العهدة
+    //   («CUST/0007») مكانَ اسم الحاسوب الذي في يده.
+    name: rec.equipment_id?.[1] || rec.custody_property_id?.[1] || rec.name || "عهدة",
+    equipmentId: rec.equipment_id?.[0] || 0,
     serial: rec.name || "",                       // رقم العهدة في أودو (Code)
     since: rec.date_request || "",
     returnDate: ret,
@@ -3181,8 +3185,9 @@ const actions = {
         if (models) {
           const recs = await odoo.searchRead("hr.custody",
             [["employee_id", "=", empId]],
-            await availableFields("hr.custody", ["name", "custody_property_id", "date_request",
-              "return_date", "renew_date", "purpose", "state", "notes", "sharqia_ack_on"]),
+            await availableFields("hr.custody", ["name", "custody_property_id", "equipment_id",
+              "date_request", "return_date", "renew_date", "purpose", "state", "notes",
+              "sharqia_ack_on"]),
             { order: "date_request desc", limit: 100 });
           return { records: recs.map(mapCustody), source: "hr.custody" };
         }
@@ -3198,6 +3203,32 @@ const actions = {
         };
       },
       async () => ({ records: [] }),
+      { emptyOnError: () => ({ records: [], unavailable: true }) }
+    );
+  },
+
+  /** الأصولُ التي يصحُّ فتحُ عهدةٍ عليها الآن — لمنتقي «عهدة جديدة».
+   *
+   * ⚠️ الترشيحُ في أودو لا هنا: الدالّةُ هناك تستبعد خارجَ الخدمة والمفقودَ
+   *    وما هو في عهدةٍ مفتوحة. ولو رُشِّح هنا لوصلت قائمةُ أصولِ الشركة
+   *    كلِّها إلى جهاز كلِّ موظّف.
+   *
+   * ⚠️ وقائمةٌ فارغةٌ لا خطأ إن لم يكن جسرُ الأصول مثبَّتًا: النموذجُ
+   *    يُخفي المنتقي حينئذٍ ويمشي بالسلوك القديم (عهدةٌ على صنف).
+   */
+  async "custody.assets"(params, ctx) {
+    const query = String(params?.q || "").trim().slice(0, 60);
+    return withOdoo(
+      async () => {
+        if (!(await modelFieldNames("maintenance.equipment"))) {
+          return { records: [], unavailable: true };
+        }
+        const rows = await odoo.execKw(
+          "maintenance.equipment", "sharqia_assignable_equipment",
+          [], { query: query || null, limit: 60 });
+        return { records: Array.isArray(rows) ? rows : [] };
+      },
+      async () => ({ records: [], unavailable: true }),
       { emptyOnError: () => ({ records: [], unavailable: true }) }
     );
   },
