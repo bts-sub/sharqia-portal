@@ -8,7 +8,7 @@
 import { Router } from "express";
 
 import { requireAuth } from "../middleware/auth.js";
-import { runAction } from "../odooActions.js";
+import { runAction, issueFaceChallenge } from "../odooActions.js";
 import { badRequest } from "../lib/errors.js";
 import * as odoo from "../lib/odooClient.js";
 
@@ -85,8 +85,60 @@ router.post("/attendance/punch", async (req, res, next) => {
   try {
     const { op, lat, lng, accuracy, mock, device, photo, verify } = req.body || {};
     if (!["in", "out"].includes(op)) throw badRequest("op يجب أن تكون in أو out");
-    const { data } = await runAction("attendance.punch",
-      { op, lat, lng, accuracy, mock, device, photo, verify }, { user: req.user });
+    const b = req.body || {};
+    const { data } = await runAction("attendance.punch", {
+      op, lat, lng, accuracy, mock, device, photo, verify,
+      // ⚠️ حقولُ الوجه تمرّ كما هي ويُحكَم عليها في odooActions: المتّجهُ
+      //    يُقارَن في أودو، والتحدّي يُفحَص توقيعُه — ولا يُصدَّق من الجهاز
+      //    حكمٌ ولا عَلَم.
+      faceEmbedding: Array.isArray(b.faceEmbedding) ? b.faceEmbedding : null,
+      faceChallenge: b.faceChallenge ? String(b.faceChallenge) : "",
+      facePhoto: typeof b.facePhoto === "string" ? b.facePhoto : "",
+      faceUnavailable: !!b.faceUnavailable,
+      faceReason: b.faceReason ? String(b.faceReason).slice(0, 120) : "",
+    }, { user: req.user });
+    res.json(data);
+  } catch (e) { next(e); }
+});
+
+// ---------------------------------------------------------------------------
+// الحضور الذكي بالوجه
+//
+// ⚠️ التحدّي يُصدره الخادمُ لا الجهاز: عَلَمٌ من الجهاز يقول «رمَش» يُرسَل
+//    بيدٍ كما يُرسَل بالكاميرا. فالتحدّي موقَّعٌ قصيرُ الأجل يُستهلَك مرّةً.
+// ---------------------------------------------------------------------------
+router.get("/face/status", async (req, res, next) => {
+  try {
+    const { data } = await runAction("face.status", {}, { user: req.user });
+    res.setHeader("Cache-Control", "private, no-store");
+    res.json(data || {});
+  } catch (e) { next(e); }
+});
+
+router.post("/face/challenge", (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  res.json(issueFaceChallenge(req.user));
+});
+
+router.post("/face/consent", async (req, res, next) => {
+  try {
+    const { data } = await runAction("face.consent", {}, { user: req.user });
+    res.json(data);
+  } catch (e) { next(e); }
+});
+
+router.post("/face/enroll", async (req, res, next) => {
+  try {
+    const samples = Array.isArray(req.body?.samples) ? req.body.samples : [];
+    const { data } = await runAction("face.enroll", { samples }, { user: req.user });
+    res.json(data);
+  } catch (e) { next(e); }
+});
+
+// سحبُ الموافقة: تُمحى البصمةُ ويعود صاحبُها إلى البصمة بالنطاق وحدَه
+router.post("/face/withdraw", async (req, res, next) => {
+  try {
+    const { data } = await runAction("face.withdraw", {}, { user: req.user });
     res.json(data);
   } catch (e) { next(e); }
 });

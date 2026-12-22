@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html dir="rtl" lang="ar">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+<title>تسجيل الوجه — الحضور الذكي</title>
+<style>
+  /* ألوانُ التطبيق نفسُها — لا طقمَ ثانٍ. والسمةُ تصل من الحاضنة (?theme=dark). */
+  :root{
+    --bg:#FAFAFA; --surface:#FFFFFF; --surfaceAlt:#F5F5F6; --border:#E7E7E7;
+    --text:#202020; --textSec:#707070; --textMut:#9AA0A6;
+    --brand:#1B1B1B; --onBrand:#FFFFFF; --gold:#C9A227; --goldSoft:#C9A2271f;
+    --danger:#EF4444; --ok:#0D9488;
+  }
+  html[data-theme="dark"]{
+    --bg:#0E0F12; --surface:#17191E; --surfaceAlt:#1F2228; --border:#2B2F37;
+    --text:#ECEDEF; --textSec:#B3B8C2; --textMut:#858C98;
+    --brand:#ECEDEF; --onBrand:#17191E; --gold:#F0CE6E; --goldSoft:#F0CE6E1f;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    padding:16px 14px 90px;line-height:1.75}
+  h1{font-size:19px;margin:4px 0 14px}
+  .card{background:var(--surface);border:1px solid var(--border);border-radius:14px;
+    padding:14px;margin-bottom:12px}
+  .muted{color:var(--textSec);font-size:13.5px}
+  .btn{display:block;width:100%;padding:14px;border-radius:12px;border:none;
+    background:var(--brand);color:var(--onBrand);font-size:15.5px;font-weight:700;
+    cursor:pointer;font-family:inherit}
+  .btn[disabled]{opacity:.45;cursor:default}
+  .btn.ghost{background:var(--surfaceAlt);color:var(--text);border:1px solid var(--border)}
+  .btn.danger{background:transparent;color:var(--danger);border:1px solid var(--danger)}
+  .row{display:flex;gap:10px;margin-top:10px}
+  .row .btn{margin:0}
+  video{width:100%;max-width:360px;border-radius:14px;background:#000;display:block;margin:0 auto}
+  .dots{display:flex;gap:8px;justify-content:center;margin:12px 0}
+  .dot{width:13px;height:13px;border-radius:50%;background:var(--border)}
+  .dot.on{background:var(--ok)}
+  .hint{text-align:center;font-size:15px;margin:10px 0;min-height:24px}
+  .err{color:var(--danger);font-size:14px;margin-top:8px}
+  ul{padding-inline-start:20px;margin:8px 0}
+  li{margin:4px 0;font-size:13.5px;color:var(--textSec)}
+  .hide{display:none}
+</style>
+</head>
+<body>
+
+<h1>تسجيل الوجه للحضور الذكي</h1>
+
+<!-- ١ · الموافقة -->
+<section id="s-consent" class="hide">
+  <div class="card">
+    <strong>موافقةٌ على استخدام بيانات الوجه</strong>
+    <p class="muted" style="margin:10px 0 0">
+      لتسجيل حضورك بالتعرّف على الوجه، يحتاج النظام إلى بصمةٍ رقميةٍ مرجعيةٍ
+      لوجهك. وقبل أن تصوّر، اقرأ ما يلي:
+    </p>
+    <ul>
+      <li><strong>لا تُحفَظ صورةُ وجهك مرجعًا</strong> — يُحفَظ متّجهُ أرقامٍ
+        لا تُعاد منه صورة.</li>
+      <li>المقارنةُ تجري على خادم المنشأة، <strong>ولا تُرسَل إلى أيِّ جهةٍ
+        خارجية</strong>.</li>
+      <li>تُحفَظ صورةُ اللحظة <strong>عند عدم التطابق وحدَه</strong>، لمراجعة
+        الموارد البشرية، وتُمحى تلقائيًّا بعد المدّة المضبوطة.</li>
+      <li>البصمةُ الرقميةُ لا يراها إلّا مديرُ الموارد البشرية ومديرُ النظام.</li>
+      <li><strong>لك أن تسحب موافقتك في أيِّ وقت</strong> — فتُمحى بصمتُك
+        وتعود إلى تسجيل الحضور بالموقع وحدَه.</li>
+    </ul>
+    <button class="btn" id="b-consent">أوافق، وأريد التسجيل</button>
+    <div class="row">
+      <button class="btn ghost" id="b-later">لاحقًا</button>
+    </div>
+  </div>
+</section>
+
+<!-- ٢ · التصوير -->
+<section id="s-capture" class="hide">
+  <div class="card">
+    <video id="cam" playsinline muted></video>
+    <div class="dots"><span class="dot" id="d0"></span><span class="dot" id="d1"></span><span class="dot" id="d2"></span></div>
+    <div class="hint" id="hint">جارٍ تهيئة الكاميرا…</div>
+    <button class="btn" id="b-shot" disabled>التقط اللقطة الأولى</button>
+    <div class="err" id="cap-err"></div>
+    <p class="muted" style="margin-top:10px">
+      ثلاثُ لقطاتٍ في إضاءةٍ واضحة: انظر إلى الكاميرا مباشرة، ثمّ أدِر رأسك
+      قليلًا يمينًا، ثمّ قليلًا يسارًا.
+    </p>
+  </div>
+</section>
+
+<!-- ٣ · مسجَّل -->
+<section id="s-done" class="hide">
+  <div class="card">
+    <strong style="color:var(--ok)">وجهُك مسجَّل</strong>
+    <p class="muted" id="done-at" style="margin:8px 0 0"></p>
+    <p class="muted">عند كلِّ بصمةٍ سيُطلب منك تحدٍّ قصير (رمشةٌ أو لفّةُ رأس)
+      ثمّ تُطابَق هويتُك. وإن تعذّر ذلك على جهازك فستُسجَّل بصمتُك بالموقع
+      وتُوسَم «بدون تحقّق وجه».</p>
+    <div class="row">
+      <button class="btn ghost" id="b-again">إعادة التصوير</button>
+      <button class="btn danger" id="b-withdraw">سحب الموافقة</button>
+    </div>
+  </div>
+</section>
+
+<!-- حالاتٌ لا تصوير فيها -->
+<section id="s-off" class="hide">
+  <div class="card">
+    <strong id="off-title">الحضور الذكي غيرُ مفعَّل لحسابك</strong>
+    <p class="muted" id="off-body" style="margin:8px 0 0"></p>
+  </div>
+</section>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (id) { return document.getElementById(id); };
+  var q = new URLSearchParams(location.search);
+  if (q.get("theme") === "dark") document.documentElement.dataset.theme = "dark";
+
+  var MODELS = "/vendor/human/models/";
+  var human = null, cam = null, samples = [], status = null;
+
+  function show(which) {
+    ["s-consent", "s-capture", "s-done", "s-off"].forEach(function (s) {
+      $(s).classList.toggle("hide", s !== which);
+    });
+  }
+  function post(url, body) {
+    return fetch(url, {
+      method: "POST", credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body || {}),
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (!r.ok) throw new Error(j.error || j.message || "تعذّر الإجراء");
+        return j;
+      });
+    });
+  }
+
+  function route() {
+    if (!status || !status.enabled)
+      return off("الحضور الذكي بالوجه غيرُ مفعَّل",
+        "الميزةُ مطفأةٌ على مستوى المنشأة. راجع الموارد البشرية.");
+    if (!status.smartAtt)
+      return off("الحضور الذكي غيرُ مفتوحٍ لحسابك",
+        "تفتحه الموارد البشرية من بطاقتك، ثمّ تعود إلى هذه الشاشة.");
+    if (!status.consent) return show("s-consent");
+    if (!status.enrolled) return startCapture();
+    $("done-at").textContent = status.updatedOn
+      ? "آخر تسجيل: " + status.updatedOn : "";
+    return show("s-done");
+  }
+  function off(t, b) { $("off-title").textContent = t; $("off-body").textContent = b; show("s-off"); }
+
+  // ------------------------------------------------------------ المكتبة
+  function loadLib() {
+    if (human) return Promise.resolve(human);
+    return new Promise(function (resolve, reject) {
+      var s = document.createElement("script");
+      s.src = "/vendor/human/human.js";
+      s.onload = function () {
+        try {
+          var H = window.Human && (window.Human.Human || window.Human);
+          if (!H) return reject(new Error("المكتبة غير صالحة"));
+          human = new H({
+            modelBasePath: MODELS, backend: "wasm", wasmPath: MODELS,
+            face: { enabled: true, detector: { maxDetected: 1 }, mesh: { enabled: true },
+              iris: { enabled: true }, description: { enabled: true },
+              antispoof: { enabled: true }, liveness: { enabled: true },
+              emotion: { enabled: false } },
+            body: { enabled: false }, hand: { enabled: false }, object: { enabled: false },
+            filter: { enabled: true, equalization: true },
+          });
+          human.load().then(function () { resolve(human); }).catch(reject);
+        } catch (e) { reject(e); }
+      };
+      // ⚠️ المكتبةُ محلّيةٌ لا من شبكة: إن لم تُوضَع في public/vendor/human
+      //    فالرسالةُ تقول ذلك صراحةً بدل «تعذّر» مبهمة.
+      s.onerror = function () {
+        reject(new Error("مكتبةُ التعرّف غيرُ مثبَّتةٍ على الخادم "
+          + "(public/vendor/human). راجع تقنية المعلومات."));
+      };
+      document.head.appendChild(s);
+    });
+  }
+
+  // ----------------------------------------------------------- التصوير
+  function startCapture() {
+    show("s-capture");
+    samples = [];
+    paintDots();
+    $("cap-err").textContent = "";
+    $("hint").textContent = "جارٍ تحميل أدوات التعرّف…";
+    loadLib().then(function () {
+      $("hint").textContent = "جارٍ فتح الكاميرا…";
+      return navigator.mediaDevices.getUserMedia({
+        video: { facingMode: "user", width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false });
+    }).then(function (stream) {
+      cam = stream;
+      var v = $("cam");
+      v.srcObject = stream;
+      return v.play();
+    }).then(function () {
+      $("hint").textContent = "انظر إلى الكاميرا مباشرة";
+      $("b-shot").disabled = false;
+    }).catch(function (e) {
+      $("hint").textContent = "";
+      $("cap-err").textContent = e.message || "تعذّر فتحُ الكاميرا";
+    });
+  }
+
+  function paintDots() {
+    for (var i = 0; i < 3; i++) $("d" + i).classList.toggle("on", samples.length > i);
+    var labels = ["التقط اللقطة الأولى", "اللقطة الثانية — أدِر رأسك يمينًا",
+      "اللقطة الثالثة — أدِر رأسك يسارًا"];
+    $("b-shot").textContent = samples.length < 3 ? labels[samples.length] : "جارٍ الحفظ…";
+  }
+
+  function stopCam() {
+    try { (cam ? cam.getTracks() : []).forEach(function (t) { t.stop(); }); } catch (e) {}
+    cam = null;
+  }
+
+  $("b-shot").onclick = function () {
+    $("b-shot").disabled = true;
+    $("cap-err").textContent = "";
+    human.detect($("cam")).then(function (res) {
+      var f = res && res.face && res.face[0];
+      if (!f) throw new Error("لم يُكشف وجهٌ — قرّب وجهك وأعد المحاولة");
+      if (typeof f.real === "number" && f.real < 0.5)
+        throw new Error("الصورةُ ليست لوجهٍ حيّ — صوّر وجهك لا صورةً له");
+      var v = f.embedding || f.descriptor;
+      if (!Array.isArray(v) || v.length < 64)
+        throw new Error("تعذّر استخراجُ بصمة الوجه — أعد المحاولة");
+      samples.push(v);
+      paintDots();
+      if (samples.length < 3) {
+        $("hint").textContent = "جيّد. اللقطةُ التالية";
+        $("b-shot").disabled = false;
+        return;
+      }
+      $("hint").textContent = "جارٍ الحفظ…";
+      return post("/api/face/enroll", { samples: samples }).then(function () {
+        stopCam();
+        return fetch("/api/face/status", { credentials: "same-origin", cache: "no-store" })
+          .then(function (r) { return r.json(); }).then(function (j) {
+            status = j; route();
+          });
+      });
+    }).catch(function (e) {
+      $("cap-err").textContent = e.message || "تعذّرت اللقطة";
+      $("b-shot").disabled = false;
+      // ⚠️ لا تُحفَظ لقطاتٌ ناقصة: نبدأ من أوّلها كي لا يُبنى مرجعٌ من
+      //    لقطتين لوجهٍ ولقطةٍ لغيره.
+      if (samples.length >= 3) { samples = []; paintDots(); }
+    });
+  };
+
+  $("b-consent").onclick = function () {
+    $("b-consent").disabled = true;
+    post("/api/face/consent").then(function () {
+      status.consent = true;
+      startCapture();
+    }).catch(function (e) {
+      $("b-consent").disabled = false;
+      alert(e.message || "تعذّر تسجيلُ الموافقة");
+    });
+  };
+  $("b-later").onclick = function () { history.length > 1 ? history.back() : (location.href = "/"); };
+  $("b-again").onclick = function () { startCapture(); };
+  $("b-withdraw").onclick = function () {
+    if (!confirm("ستُمحى بصمةُ وجهك وتعود إلى تسجيل الحضور بالموقع وحدَه. متأكّد؟")) return;
+    post("/api/face/withdraw").then(function () {
+      status.consent = false; status.enrolled = false;
+      route();
+    }).catch(function (e) { alert(e.message || "تعذّر السحب"); });
+  };
+
+  window.addEventListener("pagehide", stopCam);
+
+  fetch("/api/face/status", { credentials: "same-origin", cache: "no-store" })
+    .then(function (r) { return r.json(); })
+    .then(function (j) { status = j || {}; route(); })
+    .catch(function () { off("تعذّر قراءةُ حالة الحضور الذكي", "أعد فتح الصفحة."); });
+}());
+</script>
+</body>
+</html>

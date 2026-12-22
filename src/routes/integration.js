@@ -58,7 +58,13 @@ router.post("/integration/users/:login/reset-password", async (req, res, next) =
   try {
     if (!req.body?.password) throw badRequest("password مطلوب");
     if (!findByLogin(req.params.login)) throw notFound("المستخدم غير موجود");
-    await setPassword(req.params.login, req.body.password);
+    // ⚠️ mustChange يُضبَط مع الكلمة في كتابةٍ واحدة: الكلمةُ الأوليّةُ هي
+    //    الرقمُ الوظيفيُّ نفسُه، فلو كُتبت بلا حاجزٍ — ولو لثوانٍ — لكان
+    //    الحسابُ مفتوحًا لكلِّ من يعرف الرقم.
+    const opts = Object.prototype.hasOwnProperty.call(req.body, "mustChange")
+      ? { mustChange: !!req.body.mustChange }
+      : {};
+    await setPassword(req.params.login, req.body.password, opts);
     res.json({ ok: true });
   } catch (e) { next(e); }
 });

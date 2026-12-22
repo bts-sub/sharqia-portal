@@ -355,6 +355,158 @@ check('punch-merge', 'تصحيحُ البصمة خدمةٌ واحدةٌ بجان
     && has(BUNDLE, 'u9("اكتب وقت الانصراف الفعلي.")')],
 ]);
 
+// ---------------------------------------------------------------------------
+// مسارُ الاعتماد: ثلاثةُ مواضعَ تصفه، وهذا ما يكشف اختلافَها.
+//
+// ⚠️ وقع فعلًا: أودو وخادمُ البوابة يذكران مرحلة «مدير الموارد البشرية»
+//    (hrm)، وجدولا الحزمة لا يذكرانها — فمعاينةُ المسار في شاشة إنشاء الطلب
+//    تعرض أربعَ محطّاتٍ والطلبُ يمرّ بخمس.
+//
+//    وأودو ليس هنا (ريبوٌ آخر)، فالمقارنةُ هنا بين الموضعَين الحاضرَين:
+//    نسخةُ الطوارئ في الخادم وجدولا الحزمة. والثالثُ يُقارَن حيًّا: الخادم
+//    يقرأ خريطةَ أودو عند الإقلاع ويسجّل أيَّ فرقٍ في /api/health/odoo.
+// ---------------------------------------------------------------------------
+function flowTablesAgree() {
+  if (!ACTIONS || !BUNDLE) return ['تعذّرت قراءة المصدر أو الحزمة'];
+  const bad = [];
+  // نسخةُ الطوارئ في الخادم: FLOW = { leave: [...], ... }
+  const srvBlock = ACTIONS.match(/export const FLOW = \{([\s\S]*?)\n\};/);
+  const bndBlock = BUNDLE.match(/Ar=\{(leave:\{flow:[\s\S]*?)\},uo=/);
+  if (!srvBlock) return ['لم يُعثر على FLOW في odooActions.js'];
+  if (!bndBlock) return ['لم يُعثر على جدول Ar في الحزمة'];
+  const srvFlows = {};
+  for (const m of srvBlock[1].matchAll(/(\w+):\s*\[([^\]]*)\]/g))
+    srvFlows[m[1]] = m[2].replace(/["\s]/g, '').split(',').filter(Boolean);
+  const bndFlows = {};
+  for (const m of bndBlock[1].matchAll(/(\w+):\{flow:\[([^\]]*)\]/g))
+    bndFlows[m[1]] = m[2].replace(/["\s]/g, '').split(',').filter(Boolean);
+  for (const cat of Object.keys(srvFlows)) {
+    const a = (srvFlows[cat] || []).join('>');
+    const b = (bndFlows[cat] || []).join('>');
+    if (a !== b) bad.push(`تصنيف «${cat}»: الخادم ${a || '—'} · الحزمة ${b || '—'}`);
+  }
+  for (const cat of Object.keys(bndFlows))
+    if (!srvFlows[cat]) bad.push(`تصنيف «${cat}»: في الحزمة ولا وجود له في الخادم`);
+  return bad;
+}
+const FLOW_DIFF = flowTablesAgree();
+
+check('flow-one-source', 'مسارُ الاعتماد مصدرُه أودو، وثلاثتُهم لا يختلفون', [
+  ['الخادمُ يقرأ الخريطةَ من أودو',
+    has(ACTIONS, 'sharqia_flow_map') && has(ACTIONS, 'export async function warmFlowMap')],
+  ['ونسخةُ الطوارئ تُستعمل عند تعذُّره لا بدلًا منه',
+    has(ACTIONS, 'ODOO_FLOW?.services?.[svc]?.flow')
+    && has(ACTIONS, 'SERVICE_FLOW[svc] || FLOW[category] || FLOW.general')],
+  ['والفرقُ بين أودو والطوارئ يُسجَّل ويُعرض',
+    has(ACTIONS, 'export const flowDrift')
+    && has(SERVER, 'approvalFlow: flowDrift()')],
+  ['والخريطةُ تصل الواجهةَ بمسارٍ خفيفٍ وبقسمٍ في الإقلاع',
+    has(HOME, 'router.get("/flows"') && has(HOME, 'leaveTypes, flows }')],
+  ['وsq-flow.js محقونٌ يملأ window.Sq9flow',
+    has(SERVER, 'withFlow') && has(SERVER, '/sq-flow.js')
+    && has(read('public/sq-flow.js'), 'window.Sq9flow = map')],
+  ['والحزمةُ تقرأ أودو قبل جدولها',
+    has(BUNDLE, 'Wf=e=>{const f9=typeof window<"u"&&window.Sq9flow;')],
+  [`جدولا المسار متطابقان${FLOW_DIFF.length ? ' — الفرق: ' + FLOW_DIFF.join(' · ') : ''}`,
+    FLOW_DIFF.length === 0],
+  ['ومرحلةُ مدير الموارد البشرية لها تسميةٌ في الحزمة',
+    has(BUNDLE, 'hrm:"مدير الموارد البشرية"')
+    && has(BUNDLE, 'hrm:{ar:"بانتظار مدير الموا')],
+]);
+
+// ⚠️ «عمل إضافي» كان بلا حقلَي وقتٍ إطلاقًا: الحقلان معلَّقان على شرطِ
+//   «استئذان» وحدَه، فيصل الطلبُ أودو بتاريخٍ وسببٍ بلا بدايةٍ ولا نهاية.
+//   وأودو 19.0.1.224.0 يسجّله في سجلِّ حضورٍ مستقلٍّ يحتاج الوقتين — فإن
+//   سقط الشرطُ المضاف عاد الطلبُ أعمى، وامتنع التسجيلُ بلا أن يدري أحد.
+check('overtime-times', 'العملُ الإضافيُّ له بدايةٌ ونهاية', [
+  ['حقلا الوقت يظهران للعمل الإضافي كما للاستئذان',
+    has(BUNDLE, 'c==="attend"&&(e.includes("استئذان")||e.includes("عمل إضافي"))&&r.jsxs("div"')],
+  ['وبتسميتَي العمل الإضافي',
+    has(BUNDLE, 'e.includes("عمل إضافي")?"بداية العمل الإضافي *":"من الساعة"')
+    && has(BUNDLE, 'e.includes("عمل إضافي")?"نهاية العمل الإضافي *":"إلى الساعة"')],
+  ['ولا يُرسَل بلا تاريخٍ ولا وقتين',
+    has(BUNDLE, 'u9("اكتب وقت بداية العمل الإضافي.")')
+    && has(BUNDLE, 'u9("اكتب وقت نهاية العمل الإضافي.")')],
+  ['ولا يكون الوقتان وقتًا واحدًا',
+    has(BUNDLE, 'u9("بدايةُ العمل الإضافي ونهايتُه لا يكونان وقتًا واحدًا.")')],
+]);
+
+// ⚠️ الحضورُ الذكيُّ بالوجه: الحكمُ في أودو لا في الجهاز، وتحدّي الحيوية
+//   موقَّعٌ من الخادم. ولو صُدِّق عَلَمٌ من الجهاز لأرسل «تطابق: نعم» بنداءٍ
+//   مكتوبٍ بلا كاميرا — وهي أرخصُ حيلةٍ وأشيعُها.
+check('face-attendance', 'الوجهُ يُحكَم عليه في أودو لا في الجهاز', [
+  ['المتّجهُ يُقارَن في أودو',
+    has(ACTIONS, 'odoo.execKw("hr.employee", "sharqia_face_match"')],
+  ['والإعداداتُ تُقرأ بغلافٍ عامٍّ لا بدالّةٍ خاصّة',
+    has(ACTIONS, '"sharqia_face_conf"') && !has(ACTIONS, '"_sharqia_face_conf"')],
+  ['وتحدّي الحيوية موقَّعٌ ويُستهلَك مرّةً',
+    has(ACTIONS, 'export function issueFaceChallenge')
+    && has(ACTIONS, 'faceUsedChallenges.has(p.jti)')],
+  ['ولا يُسقِط عطلٌ بصمةَ موظف',
+    has(ACTIONS, 'sharqia_face_state: "skipped"')],
+  ['والنطاقُ قبل الوجه',
+    ACTIONS.indexOf('const face = await verifyFace(') >
+      ACTIONS.indexOf('const near = nearestLocation(lat, lng, locs)')],
+  ['وsq-face.js محقونٌ يعترض نداء البصمة',
+    has(SERVER, 'withFace') && has(SERVER, '/sq-face.js')
+    && has(read('public/sq-face.js'), '/api/attendance/punch')],
+  ['وصفحةُ التسجيل تطلب الموافقة قبل أيِّ تصوير',
+    has(read('public/face.html'), '/api/face/consent')
+    && has(read('public/face.html'), 'لا تُحفَظ صورةُ وجهك مرجعًا')],
+  ['والمكتبةُ محلّيةٌ لا من شبكةٍ خارجية',
+    has(read('public/sq-face.js'), '"/vendor/human/human.js"')
+    && !has(read('public/sq-face.js'), 'https://cdn')
+    && !has(read('public/face.html'), 'https://cdn')],
+]);
+
+// ⚠️ قيدُ المكان كان على الاعتماد: المديرُ في اجتماعٍ خارج المصنع لا يعتمد،
+//   والماليةُ في البنك لا تعتمد — فيُعلَّق طلبُ الموظف حتى يعود أحدُهم إلى
+//   مكتبه. وقرَّرت الإدارةُ فتحَه للجميع، وبقي القيدُ في البصمة وحدَها.
+//   فإن عاد إلى الاعتماد يومًا سقط هذا العقد.
+check('approve-anywhere', 'الاعتمادُ من أيِّ مكان، والقيدُ للبصمة وحدَها', [
+  ['لا حارسَ مكانٍ في مسار الاعتماد',
+    !has(ACTIONS, 'assertApprovalPlace')
+    && !has(ACTIONS, 'geofenceApprovalsOn')
+    && !has(ACTIONS, 'approve_inside_location_only')],
+  ['والبصمةُ ما زالت تُطابَق بالنطاق',
+    countOf(ACTIONS, 'nearestLocation(lat, lng, locs)') === 1
+    && has(ACTIONS, 'تم رصد موقع مزيّف — لا يمكن تسجيل الحضور.')],
+  ['وتقديمُ الطلبات غيرُ مقيَّدٍ بمكان',
+    !has(read('src/routes/requests.js'), 'GEO_')],
+]);
+
+// ⚠️ الخدماتُ الإداريةُ كانت تُغلق «تم التنفيذ» — ترقيةٌ لم تُكتب في بطاقة
+//   الموظف، ودورةٌ لم تُسجَّل في سجلّه، واستقالةٌ لم تُنهِ شيئًا. والحالةُ
+//   الجديدةُ إلى جانب «done» لا بدلًا منها، فالسجلّاتُ القائمةُ كما هي.
+check('admin-done', 'ما اعتُمد ولا أثرَ له يُقال فيه ذلك', [
+  ['المغلقُ في الخادم يشمل admin_done',
+    has(ACTIONS, 'const CLOSED_STATES = ["done", "admin_done", "rejected", "cancelled"];')],
+  ['ومحرّكُ وضع الاختبار كذلك',
+    has(read('src/lib/workflow.js'), '["done", "admin_done", "rejected", "cancelled"].includes(req.status)')],
+  ['وللحالة شارةٌ تفرّقها عن «نُفِّذ»',
+    has(BUNDLE, 'admin_done:{ar:"تم الاعتماد — إجراء إداري"')],
+  ['و«تم التنفيذ» باقيةٌ كما كانت',
+    has(BUNDLE, 'done:{ar:"تم التنفيذ",c:"#0D9488"')],
+]);
+
+// ⚠️ خدماتُ العهدةِ القائمة («إرجاع» و«فقدان» و«صيانة» و«استبدال») كانت
+//   تُرسَل بلا أيِّ حقلٍ يقول ما العهدةُ المقصودة — كتلةُ العهد في النموذج
+//   معلَّقةٌ على «عهدة جديدة» وحدَها. فكان أودو يُنشئ عهدةً جديدةً لكلِّ طلبٍ
+//   في الباب: من أرجع عهدتَه زادت عهدُه واحدة.
+check('custody-pick', 'العهدةُ تُختار من عهد الموظف لا تُنشأ', [
+  ['منتقي العهدة يظهر للخدمات الأربع',
+    has(BUNDLE, 'c==="custody"&&/إرجاع|فقدان|صيانة|استبدال/.test(e))&&r.jsxs(r.Fragment,{children:[r.jsx(O,{label:"العهدة المعنيّة *"')],
+  ['ويُبنى من عهد الموظف المستلَمة',
+    has(BUNDLE, 'window.Sq9cust)||[]).map(cu9=>')
+    && has(read('public/sq-custody.js'), 'window.Sq9cust = list.filter')],
+  ['ولا يُرسَل الطلبُ بلا اختيار',
+    has(BUNDLE, 'u9("اختر العهدة المعنيّة من عهدك الحالية.")')],
+  ['وsq-custody.js محقون',
+    has(SERVER, 'withCustody') && has(SERVER, '/sq-custody.js')],
+  ['وحالةُ «مفقودة» معروفةٌ في الخادم',
+    has(ACTIONS, 'lost: "مفقودة"')],
+]);
+
 check('shift-merge', 'الوردية وجدول الدوام خدمةٌ واحدة', [
   ['خدمةٌ واحدةٌ في قائمة الحضور',
     has(BUNDLE, '"عمل إضافي","تغيير الوردية وجدول الدوام"]')
@@ -619,6 +771,69 @@ check('iban', 'الآيبانُ لا يمرّ على المدير المباشر
   ['السطرُ الصريحُ في الشاشة', has(BUNDLE, 'ولا يمرّ على المدير المباشر')],
   ['ومسارُ البيانات الشخصية بلا مدير',
     has(BUNDLE, 'personal:{flow:["hr","done"]')],
+]);
+
+// ⚠️ العهدةُ على أصلٍ بعينه لا على اسمٍ مكتوب. كانت «عهدة جديدة» تُرسَل
+//   بنوعٍ نصيّ («لابتوب»)، فيُنشئ أودو صنفًا بهذا الاسم ويفتح عليه عهدة —
+//   فلا يُعرف أيُّ جهازٍ في يد الموظف، ولا تظهر العهدةُ على بطاقة الأصل،
+//   ولا تعرف الصيانةُ ما تُصلح.
+check('custody-asset', 'العهدةُ الجديدةُ تُفتح على أصلٍ مختار', [
+  ['منتقي الأصل في كتلة «عهدة جديدة»',
+    has(BUNDLE, 'label:"الأصل المطلوب *"') && has(BUNDLE, 'onChange:U("equipmentId")')],
+  ['ويقرأ الأصولَ الشاغرةَ من الخادم لا من عهد الموظف',
+    has(BUNDLE, 'window.Sq9assets')],
+  ['ولا إرسالَ بلا أصلٍ ما دامت القائمةُ غيرَ فارغة',
+    has(BUNDLE, 'اختر الأصل المطلوب من قائمة الأصول الشاغرة')],
+  ['والمنتقي يختفي إن خلت القائمةُ فلا يُحبَس أحدٌ عن طلب عهدة',
+    has(BUNDLE, 'window.Sq9assets)||[]).length>0?')],
+  ['وملفُّ العهد يجلب الأصولَ ومحقونٌ في الصفحة',
+    has(read('public/sq-custody.js') || '', '/api/custody/assets')
+    && has(SERVER, '/sq-custody.js?v=')],
+  ['ومسارُ الأصول قبل مسارات المعرّف فلا يُلتقَط «assets» رقمَ عهدة',
+    (() => {
+      const f = read('src/routes/employee.js') || '';
+      const a = f.indexOf('"/custody/assets"');
+      const b = f.indexOf('"/custody/:id/receipt"');
+      return a > 0 && b > 0 && a < b;
+    })()],
+  ['والفعلُ يُرشِّح في أودو لا في البوابة',
+    has(ACTIONS, 'sharqia_assignable_equipment')],
+  ['واسمُ العهدة يُقرأ من الأصل قبل الصنف',
+    has(ACTIONS, 'rec.equipment_id?.[1] || rec.custody_property_id?.[1]')],
+  ['والأصلُ يُقرأ مع عهد الموظف', has(ACTIONS, '"custody_property_id", "equipment_id"')],
+]);
+
+// ⚠️ حاجزُ الكلمة الأوليّة. الحساباتُ المفتوحةُ دفعةً كلمتُها الأوليّةُ هي
+//   الرقمُ الوظيفيُّ نفسُه، أي أنّ كلَّ من يعرف رقمَ زميلٍ يدخل بحسابه حتى
+//   يُغيّرها ذاك. فالمنعُ في الخادم لا في الشاشة، وعلى البابين لا على باب.
+const AUTHMW = read('src/middleware/auth.js') || '';
+const AUTHRT = read('src/routes/auth.js') || '';
+check('password-gate', 'لا شاشةَ قبل تغيير الكلمة الأوليّة', [
+  ['الحاجزُ في حارس الجلسة فيُغلق كلَّ المسارات دفعةً',
+    has(AUTHMW, 'user.mustChangePassword && gateBlocks(req)')
+    && has(AUTHMW, 'PASSWORD_CHANGE_REQUIRED')],
+  ['والمسموحُ ثلاثةٌ لا غير',
+    has(AUTHMW, '"/api/me", "/api/change-password", "/api/logout"')],
+  ['والتجزئةُ لا تُدفَع ما دام الحاجزُ قائمًا — وإلّا فُتح بابُ الجوّال بالأوليّة',
+    has(AUTHRT, 'if (!user.mustChangePassword) {')],
+  ['وتُدفَع بعد التغيير فلا يبقى بابُ الجوّال مغلقًا',
+    has(AUTHRT, 'pushApiHash(user.login, nextPw)')],
+  ['والجديدةُ ليست الرقمَ الوظيفيَّ ولا اسمَ الدخول',
+    has(AUTHRT, 'same(nextPw, user.login) || same(nextPw, user.empNo)')],
+  ['والحاجزُ يُرفع مع الكلمة في كتابةٍ واحدة',
+    has(AUTHRT, 'setPassword(user.login, nextPw, { mustChange: false })')
+    && has(read('src/lib/users.js') || '', 'u.mustChangePassword = !!opts.mustChange')],
+  ['والقفلُ من أودو لا من هذا الخادم — فالبابان يقرآن حالةً واحدة',
+    has(AUTHRT, 'portal_login_gate') && has(AUTHRT, 'portal_login_failed')
+    && has(AUTHRT, 'portal_login_ok')],
+  ['وتعذُّرُ أودو يفتح لا يَقفِل',
+    has(AUTHRT, 'return false;                      // يفتح لا يَقفِل')],
+  ['والعدُّ على الفاشل وحدَه', has(AUTHRT, 'noteLoginFailed(login);')],
+  ['وشاشةُ التغيير موجودةٌ ومحقونة',
+    !!read('public/sq-pw.js') && has(SERVER, '/sq-pw.js?v=')],
+  ['ومحقونةٌ أخيرًا فترى ردودَ من قبلها', has(SERVER, 'withPw(withFace(')],
+  ['ورمزُ الخطأ يصل الواجهةَ فلا تُقارَن الرسائلُ بنصوصها',
+    has(SERVER, '...(err.code ? { code: err.code } : {})')],
 ]);
 
 // ── التقرير ───────────────────────────────────────────────────────────

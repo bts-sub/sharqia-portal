@@ -64,6 +64,18 @@ router.post("/custody/:id/ack", async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// GET /api/custody/assets → الأصولُ التي يصحُّ فتحُ عهدةٍ عليها الآن
+//
+// ⚠️ قبل مسارات `:id` عمدًا: إكسبرس يأخذ أوّلَ ما يوافق، ولو جاء بعدها
+//    لالتقطه مسارٌ ذو معرّفٍ وصار «assets» رقمَ عهدة.
+router.get("/custody/assets", async (req, res, next) => {
+  try {
+    const { data } = await runAction("custody.assets",
+      { q: req.query.q || "" }, { user: req.user });
+    res.json(data || { records: [] });
+  } catch (e) { next(e); }
+});
+
 // GET /api/custody → عهد الموظف الحالي (من Open HRMS Custody إن كان مثبّتًا)
 router.get("/custody", async (req, res, next) => {
   try {

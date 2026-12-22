@@ -42,6 +42,37 @@ function pushApiHash(login, password) {
   });
 }
 
+// ══ القفلُ بعد المحاولات الفاشلة ══════════════════════════════════════
+//
+// ⚠️ حالةُ القفل في أودو لا هنا، وهذا مقصود: البابان اثنان — تطبيقُ البوابة
+//    يُصادق على هذا الخادم، وتطبيقُ الجوّال يُصادق على أودو مباشرةً. فلو
+//    عُدّت المحاولاتُ هنا وحدَها لَجرّب المخمِّنُ من الباب الآخر بلا عدّ.
+//
+// ⚠️ وتعذُّرُ أودو يفتح لا يَقفِل: انقطاعُ أودو لا يصحُّ أن يَقفِل البابَ على
+//    كلِّ الموظفين. ومحدِّدُ المعدّل (rateLimit.js) قائمٌ على كلّ حال، وهو
+//    لا يعتمد على أودو إطلاقًا — فالحمايةُ لا تسقط كلُّها بسقوط واحدة.
+const LOCK_MODEL = "sharqia.portal.user";
+
+async function loginLocked(login) {
+  try {
+    const gate = await odoo.execKw(LOCK_MODEL, "portal_login_gate", [String(login || "")]);
+    return !!(gate && gate.locked);
+  } catch (e) {
+    console.warn("⚠️ تعذّرت قراءةُ حالة القفل:", e.message);
+    return false;                      // يفتح لا يَقفِل — انظر أعلاه
+  }
+}
+
+function noteLoginFailed(login) {
+  odoo.execKw(LOCK_MODEL, "portal_login_failed", [String(login || "")])
+    .catch((e) => console.warn("⚠️ تعذّر عدُّ المحاولة الفاشلة:", e.message));
+}
+
+function noteLoginOk(login) {
+  odoo.execKw(LOCK_MODEL, "portal_login_ok", [String(login || "")])
+    .catch((e) => console.warn("⚠️ تعذّر محوُ عدِّ المحاولات:", e.message));
+}
+
 /** استثناءاتُ صاحب الجلسة من أودو — وتعذّرُها لا يمنع الدخول. */
 async function sessionPerms(login) {
   try {
@@ -77,15 +108,32 @@ router.post("/login", loginLimiter, async (req, res, next) => {
   try {
     const { login, password } = req.body || {};
     if (!login || !password) throw badRequest("يرجى إدخال اسم المستخدم وكلمة المرور");
+    // ⚠️ القفلُ يُسأل عنه قبل التحقّق من الكلمة: التحقّقُ نفسُه اشتقاقٌ
+    //    بطيءٌ (bcrypt)، وسؤالُ المقفولِ عنه إنفاقٌ بلا طائل. ومصدرُ القفل
+    //    أودو لا هذا الخادم — فالبابان يقرآن حالةً واحدة.
+    if (await loginLocked(login)) {
+      throw unauthorized(
+        "الحساب مقفول مؤقتًا بعد محاولات دخول فاشلة. حاول بعد قليل أو راجع الموارد البشرية.");
+    }
     let user = findByLogin(login);
     const ok = user && user.status === "active" && (await verifyPassword(user, password));
-    if (!ok) throw unauthorized("بيانات الدخول غير صحيحة");
+    if (!ok) {
+      noteLoginFailed(login);          // بلا await — لا يؤخّر الردّ
+      throw unauthorized("بيانات الدخول غير صحيحة");
+    }
     // الدور والموظف المرتبط من Odoo (مصدر الحقيقة) — يجعل ترقية موظف إلى
     // «مدير قسم» في Odoo تسري عند أول دخول بلا انتظار مزامنة يدوية.
     user = (await syncRoleFromOdoo(login, { force: true })) || user;
     touchLastLogin(user.id);
     notifyOdooUserEvent(user.login);   // بلا await — لا يؤخّر الرد ولا يُفشله
-    pushApiHash(user.login, password); // تجزئةُ واجهة أودو — انظر أعلاه
+    noteLoginOk(user.login);           // يمحو عدَّ المحاولات في أودو
+    // ⚠️ ولا تُدفَع التجزئةُ ما دام الحاجزُ قائمًا. التجزئةُ هي مفتاحُ
+    //    الباب الثاني (تطبيقُ الجوّال يُصادق على أودو)، فلو دُفعت تجزئةُ
+    //    الكلمة الأوليّة لاستطاع صاحبُها الدخولَ من الجوّال وتخطّي الحاجز
+    //    كلَّه — وهو الطريقُ الذي جاء الحاجزُ ليُغلقه.
+    if (!user.mustChangePassword) {
+      pushApiHash(user.login, password); // تجزئةُ واجهة أودو — انظر أعلاه
+    }
     const token = signToken({ sub: user.id, role: user.role, login: user.login });
     setSessionCookie(res, token);
     const { passwordHash, ...safe } = user;
@@ -128,13 +176,30 @@ router.post("/change-password", requireAuth, async (req, res, next) => {
 
     const user = findByLogin(req.user.login);
     if (!user) throw unauthorized("الجلسة لم تعد صالحة.");
+    // ⚠️ ولا تكون الجديدةُ هي الرقمَ الوظيفيَّ ولا اسمَ الدخول: الكلمةُ
+    //    الأوليّةُ هي الرقمُ نفسُه، فمن «غيّرها» إليه لم يُغيّر شيئًا —
+    //    ويظنّ أنّه فعل، ويبقى حسابُه مفتوحًا لكلِّ من يعرف رقمه.
+    //    والمقارنةُ بلا حساسيّةٍ للحالة: «b5001» و«B5001» كلمةٌ واحدة.
+    const same = (a, b) => !!a && !!b
+      && String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+    if (same(nextPw, user.login) || same(nextPw, user.empNo)) {
+      throw badRequest("لا تصلح كلمةً جديدةً: هذه هي كلمتك الأولية (رقمك الوظيفي). اختر كلمة أخرى.");
+    }
     // التحقّق من الحالية شرط: بلا هذا يغيّرها من جلس على جهازٍ مفتوح.
     if (!(await verifyPassword(user, current))) throw badRequest("كلمة المرور الحالية غير صحيحة.");
 
-    await setPassword(user.login, nextPw);
+    // ⚠️ والحاجزُ يُرفع مع الكلمة في كتابةٍ واحدة: لو رُفع بنداءٍ ثانٍ
+    //    وانقطع ما بينهما لبقي الموظفُ محبوسًا خلف حاجزٍ بكلمةٍ غيّرها
+    //    فعلًا — فيُعيد تغييرَها ولا ينفتح له شيء.
+    await setPassword(user.login, nextPw, { mustChange: false });
     // أودو يحتفظ بنسخةٍ من الكلمة لتُرسَل للموظف عند الحاجة، فتُخطَر
     // بالتغيير — وإلا أرسلت الموارد البشرية لاحقًا كلمةً لم تعد تعمل.
+    // وهو كذلك ما يرفع الحاجزَ ويمحو عدَّ المحاولات في أودو.
     notifyOdooUserEvent(user.login, "password_changed");
+    // ⚠️ وتُدفَع التجزئةُ الآن: دخولُ الحاجز لم يدفعها عمدًا (لئلّا يُفتح
+    //    بابُ الجوّال بالكلمة الأوليّة)، فلولا دفعُها هنا لَبقي بابُ
+    //    الجوّال مغلقًا على من غيّر كلمتَه حتى يدخل من البوابة مرّةً أخرى.
+    pushApiHash(user.login, nextPw);
     res.json({ ok: true });
   } catch (e) { next(e); }
 });

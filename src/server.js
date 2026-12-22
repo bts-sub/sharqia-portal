@@ -159,7 +159,12 @@ app.get("/api/health/odoo", async (req, res) => {
   }
   try {
     const r = await testConnection();
-    res.json({ ok: true, testMode: false, odooVersion: r.odooVersion, ...detail });
+    // ⚠️ انحرافُ مسار الاعتماد يُعرض هنا: المسارُ موصوفٌ في أودو وفي نسخة
+    //    طوارئ على الخادم وفي حزمة الواجهة، وقد اختلفت فعلًا في مرحلة «مدير
+    //    الموارد البشرية». فمقارنتُها تُقرأ من هذا المسار بلا دخولٍ ولا بحث.
+    const { flowDrift } = await import("./odooActions.js");
+    res.json({ ok: true, testMode: false, odooVersion: r.odooVersion,
+      approvalFlow: flowDrift(), ...detail });
   } catch (e) {
     res.status(503).json({ ok: false, testMode: false, ...(detailed ? { error: e.message } : {}), ...detail });
   }
@@ -387,6 +392,28 @@ if (fs.existsSync(frontendPath)) {
   const withFresh = (src) => src.includes("/sq-fresh.js") ? src
     : src.replace("</body>",
       `<script src="/sq-fresh.js?v=${config.version}" defer></script></body>`);
+
+  // ⚠️ مسارُ الاعتماد: الحزمةُ تحمل جدولَها الخاصَّ وقد تخلّف عن أودو —
+  // بلا مرحلة «مدير الموارد البشرية». وهذا السكربتُ يجلب الخريطةَ من أودو
+  // ويضعها في window.Sq9flow، والحزمةُ تقرؤها قبل جدولها. والتفصيلُ في
+  // public/sq-flow.js.
+  const withFlow = (src) => src.includes("/sq-flow.js") ? src
+    : src.replace("</body>",
+      `<script src="/sq-flow.js?v=${config.version}" defer></script></body>`);
+
+  // ⚠️ وعهدُ الموظف: خدماتُ «إرجاع» و«فقدان» و«صيانة» و«استبدال» كانت
+  // تُرسَل بلا عهدةٍ مقصودة، فيُنشئ أودو عهدةً جديدةً لكلِّ طلبٍ منها.
+  // والتفصيلُ في public/sq-custody.js.
+  const withCustody = (src) => src.includes("/sq-custody.js") ? src
+    : src.replace("</body>",
+      `<script src="/sq-custody.js?v=${config.version}" defer></script></body>`);
+
+  // ⚠️ الحضورُ الذكيُّ بالوجه: شاشةُ البصمة في الحزمة، فيُعترَض نداؤها —
+  // تحدّي حيويةٍ ثمّ بصمةُ وجهٍ تُضاف إلى الحمولة، والحكمُ في أودو. ومن
+  // تعذّر عليه ذلك تمضي بصمتُه موسومةً. والتفصيلُ في public/sq-face.js.
+  const withFace = (src) => src.includes("/sq-face.js") ? src
+    : src.replace("</body>",
+      `<script src="/sq-face.js?v=${config.version}" defer></script></body>`);
   // ⚠️ وأرقامُ الكاشِ اليدويّة تتبع النسخةَ أيضًا. كانت `?v=2` ثابتةً بيدٍ
   // في وسم كلِّ سكربت، فتعديلُ `push.js` أو `i18n.js` لا يبلغ الأجهزةَ حتى
   // يُبدَّل الرقمُ معه — ونسيانُه لا يشتكي، يبقى الموظفُ على السكربت القديم
@@ -394,8 +421,19 @@ if (fs.existsSync(frontendPath)) {
   const bust = (src) => src.replace(
     /(src="\/(?:viewer|chpw|push|live|i18n)\.js)\?v=[^"]*"/g,
     `$1?v=${config.version}"`);
-  const indexHtml = withFresh(withUpdate(withDateFit(withEos(withWipe(withWide(
-    withNavUrl(withSchedule(bust(stamp(fs.readFileSync(frontendPath, "utf8")))))))))));
+  // ⚠️ حاجزُ الكلمة الأوليّة: الخادمُ يَردُّ كلَّ مسارٍ بـ403 ما دام الحاجزُ
+  // قائمًا — وهذا هو المنعُ. وهذه الطبقةُ وجهُه، فبلاها يرى الموظفُ تطبيقًا
+  // يَرفض كلَّ شيءٍ بلا سببٍ مفهوم. والتفصيلُ في public/sq-pw.js.
+  //
+  // ⚠️ وهو آخرُ المحقونين عمدًا: يلفُّ `fetch` كما يلفُّه sq-face، فيلزم أن
+  // يكون الأخيرَ ليرى ردودَ من قبله — وهو من يُقرّر إن كان التطبيقُ يُستعمل
+  // أصلًا، فلا معنى لأن يسبقه غيرُه في القرار.
+  const withPw = (src) => src.includes("/sq-pw.js") ? src
+    : src.replace("</body>",
+      `<script src="/sq-pw.js?v=${config.version}" defer></script></body>`);
+  const indexHtml = withPw(withFace(withCustody(withFlow(withFresh(withUpdate(withDateFit(
+    withEos(withWipe(withWide(withNavUrl(withSchedule(
+      bust(stamp(fs.readFileSync(frontendPath, "utf8")))))))))))))));
   const swSource = stamp(fs.readFileSync(path.join(publicDir, "sw.js"), "utf8"));
   console.log(`📦 نسخة التطبيق المنشورة: ${config.version}`);
 
@@ -454,6 +492,17 @@ if (fs.existsSync(frontendPath)) {
       res.sendFile(eosHtml);
     });
   }
+
+  // ⚠️ تسجيلُ الوجه صفحةٌ مستقلّة: الموافقةُ نصٌّ يُقرأ قبل أن يُصوَّر أحد،
+  // والتصويرُ ثلاثُ لقطاتٍ بكاميرا — وكلاهما لا يُضاف إلى حزمةٍ مبنيّةٍ بلا
+  // مصدر. والتفصيلُ في public/face.html.
+  const faceHtml = path.join(publicDir, "face.html");
+  if (fs.existsSync(faceHtml)) {
+    app.get("/face", requireAuth, (req, res) => {
+      res.set("Cache-Control", "no-cache");
+      res.sendFile(faceHtml);
+    });
+  }
   if (fs.existsSync(supportHtml)) {
     const sendSupport = (req, res) => {
       res.set("Cache-Control", "no-cache");
@@ -498,7 +547,13 @@ if (fs.existsSync(frontendPath)) {
 app.use((err, req, res, next) => {
   const status = err instanceof AppError ? err.status : 500;
   if (status >= 500) console.error("❌", err);
-  res.status(status).json({ error: err.message || "خطأ غير متوقّع" });
+  // ⚠️ و`code` يخرج مع الرسالة: الواجهةُ تحتاج أن تُفرّق «غيّر كلمتك أوّلًا»
+  //    عن «لا تملك الصلاحية» — وكلاهما 403 ورسالةٌ عربيّة. والتفريقُ
+  //    بمقارنة نصِّ الرسالة يَكسِر أوّلَ ما تُحرَّر كلمةٌ فيها.
+  res.status(status).json({
+    error: err.message || "خطأ غير متوقّع",
+    ...(err.code ? { code: err.code } : {}),
+  });
 });
 
 async function start() {
@@ -509,6 +564,13 @@ async function start() {
     // خزنُ الإقلاع في الذاكرة، فكلُّ نشرةٍ تُفرغه وأوّلُ فتحةٍ بعدها بطيئة.
     // فيُسخَّن إقلاعُ آخرِ مَن دخلوا بعد أن يستقرَّ الخادم — بمهلٍ بينهم.
     if (!config.testMode) {
+      // مسارُ الاعتماد أوّلًا وقبل التسخين: هو ما تُبنى عليه كلُّ شاشةِ
+      // طلبٍ، ونداؤه واحدٌ خفيف. وبلاه يُخدَم أوّلُ إقلاعٍ من نسخة الطوارئ.
+      setTimeout(() => {
+        import("./odooActions.js")
+          .then((m) => m.warmFlowMap())
+          .catch((e) => console.warn("⚠️ تعذّرت قراءةُ مسار الاعتماد:", e.message));
+      }, 3000).unref();
       setTimeout(() => {
         import("./routes/home.js")
           .then((m) => m.warmRecent({ count: 5, gapMs: 9000 }))

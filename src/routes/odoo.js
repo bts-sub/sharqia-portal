@@ -91,6 +91,10 @@ router.use(requireAuth);
 const SAFE_ACTIONS = new Set([
   "connection.test", "employee.me", "leave.balance", "leave.list", "leave.current",
   "leaveType.list", "attendance.log", "announcement.list", "custody.list", "loan.list",
+  // قراءةٌ آمنةٌ للجميع: أودو يُرشّح ما لا يصحُّ تسليمُه قبل أن يُرسله، ولا
+  // يصل من القائمة إلا اسمُ الأصل ورقمُه وموقعُه — ومن يفتح نموذجَ العهدة
+  // يحتاجها ليختار منها.
+  "custody.assets",
   "request.list", "request.read", "approval.available",
 ]);
 // إجراءات إدارية إضافية (تتطلب دورًا إداريًا)
