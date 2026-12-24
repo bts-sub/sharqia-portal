@@ -745,6 +745,40 @@ const STAGE_DEPT_WORDS = {
   hr: ["موارد", "شؤون الموظفين", "hr"],
 };
 
+// ⚠️ «فريقُ المدير» تعريفٌ واحد: مرؤوسوه المباشرون (`parent_id`) ومعهم
+//    موظفو الأقسام التي يُديرها (`hr.department.manager_id`).
+//
+//    وكان كلُّ شاشةٍ تقرؤه بتعريفها: «فريق القسم» بـ`parent_id` وحدَه،
+//    فمديرُ قسمٍ لم يُكتب اسمُه «مديرًا مباشرًا» في بطاقات موظفيه يرى
+//    «لا يوجد موظفون مرتبطون بإدارتك» وقسمُه مملوء. وأودو نفسُه يَعُدُّه
+//    مديرًا من إدارته للقسم (`portal_account`) — فكان الدورُ يُمنَح
+//    بتعريفٍ والفريقُ يُقرأ بتعريفٍ آخر.
+//
+// ⚠️ وتعذُّرُ القراءة يُعيد قائمةً فارغةً لا يرمي: شاشةُ الفريق تُعرَض
+//    منقوصةً ولا تسقط.
+export async function managedDepartmentIds(empId) {
+  const id = Number(empId) || 0;
+  if (!id) return [];
+  try {
+    const rows = await odoo.searchRead("hr.department",
+      [["manager_id", "=", id]], ["id"], { limit: 80 });
+    return (rows || []).map((d) => d.id).filter(Boolean);
+  } catch (e) {
+    console.warn("⚠️ تعذّرت قراءةُ أقسام المدير:", e.message);
+    return [];
+  }
+}
+
+/** نطاقُ «فريقي» على hr.employee — يستثني صاحبَه وحساباتِ النظام. */
+export async function teamDomain(empId) {
+  const deptIds = await managedDepartmentIds(empId);
+  const base = [["id", "!=", empId], ["sharqia_hide_in_lists", "=", false]];
+  return deptIds.length
+    ? [...base, "|", ["parent_id", "=", empId],
+      ["department_id", "in", deptIds]]
+    : [...base, ["parent_id", "=", empId]];
+}
+
 export async function ownedStagesByDepartment(empId) {
   const out = new Set();
   const id = Number(empId) || 0;
@@ -3135,8 +3169,9 @@ const actions = {
     return withOdoo(
       async () => {
         if (!empId) return { records: [] };
+        // الفريقُ بالتعريف الواحد — انظر teamDomain أعلى الملفّ.
         const recs = await odoo.searchRead("hr.employee",
-          [["parent_id", "=", empId]], TEAM_FIELDS, { limit: 200 });
+          await teamDomain(empId), TEAM_FIELDS, { limit: 200 });
         if (!recs.length) return { records: [] };
         const ids = recs.map((r) => r.id);
         const today = new Date().toISOString().slice(0, 10);
@@ -3853,8 +3888,16 @@ const actions = {
         // المغلقُ يُستبعَد، فيختفي الطلب من «طلبات موظفيي» في اللحظة التي
         // يعتمده فيها ولا يجده في «منجزة» — كأنّ موافقته أضاعته. والتصفية
         // بعضويّة المسار تأتي بعد القراءة.
-        roleDomain = [["employee_id.parent_id", "=", empId],
-          ["employee_id", "!=", empId]];              // لا اعتماد ذاتي
+        // ⚠️ وفريقُه أقسامُه معه لا مرؤوسوه المباشرون وحدَهم: شاشةُ
+        //   «فريق القسم» تعرض الاثنين، فلو اقتصر الواردُ على المباشرين
+        //   لرأى المديرُ موظفًا في فريقه ولم يرَ طلبَه — ولا يفهم لماذا.
+        const myDepts = await managedDepartmentIds(empId);
+        roleDomain = myDepts.length
+          ? ["&", ["employee_id", "!=", empId],       // لا اعتماد ذاتي
+            "|", ["employee_id.parent_id", "=", empId],
+            ["employee_id.department_id", "in", myDepts]]
+          : [["employee_id.parent_id", "=", empId],
+            ["employee_id", "!=", empId]];            // لا اعتماد ذاتي
       } else if (["hr", "finance", "it", "admin"].includes(role)) {
         roleDomain = [["state", "not in", CLOSED_STATES],
           ["state", "!=", "employee"]];
