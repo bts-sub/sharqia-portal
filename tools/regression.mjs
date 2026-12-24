@@ -857,6 +857,9 @@ check('team-definition', 'فريقُ المدير: مرؤوسوه وأقسامُ
 
 const REQS = read('src/routes/requests.js');
 const ODOOCL = read('src/lib/odooClient.js');
+// محتوى قائمة ما يُعاد وحدَه — لا الملفُّ كلُّه: فيه `write` و`create`
+// مُصدَّرتين، فالبحثُ العامُّ عنهما يُسقط الفحصَ بلا سبب.
+const READ_SET = (ODOOCL.match(/const READ_METHODS = new Set\(\[([\s\S]*?)\]\)/) || ['', ''])[1];
 
 check('approve-once', 'الاعتماد: ضغطةٌ واحدةٌ تصل أودو، ولا خطأَ كاذبٌ بعد نجاح', [
   ['الطلبُ الواحد لا يُعالَج إلّا مرّةً في آن',
@@ -876,6 +879,11 @@ check('approve-once', 'الاعتماد: ضغطةٌ واحدةٌ تصل أودو
     && has(ACTIONS, 'recovered: true')],
   ['وجسدُ الردِّ غيرِ المقروء يُسجَّل طرفُه فيُعرف سببُه',
     has(ODOOCL, 'unreadable: true, bytes: raw.length')],
+  ['والقراءةُ وحدَها تُعاد متى سقط ردُّها',
+    has(ODOOCL, 'const READ_METHODS = new Set([')
+    && has(ODOOCL, 'if (attempt < 1 && READ_METHODS.has(String(args?.[4] || "")))')],
+  ['ولا كتابةَ في قائمة ما يُعاد',
+    !!READ_SET && !/"(write|create|unlink|copy|action_)/.test(READ_SET)],
   ['وحارسُ الضغطةِ المتأخّرة باقٍ', has(REQS, 'expectStage != null')],
 ]);
 

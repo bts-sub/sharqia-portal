@@ -50,6 +50,12 @@ function describeNetError(e, url) {
 //    والعدّادات والصور من جوالات كل الفروع، والبائع واقفٌ على زرٍّ معلّق. ما يأتي من طلبٍ غير GET (urgentLane في
 //    server.js) يخرج قبل كل قراءةٍ منتظرة، والقراءة لا تأخذ آخر مكان (READ_CAP) فيبقى دائمًا مكانٌ لكتابةٍ تصل.
 //    العدد الكلي لا يزيد (ODOO_MAX_INFLIGHT)، فلا يزيد ما يحجبه أودو.
+// نداءاتُ قراءةٍ لا أثرَ لها: إعادتُها آمنةٌ متى سقط جسدُ الردّ في الطريق.
+// وما ليس هنا لا يُعاد — ولو كان قراءةً — فالأصلُ المنعُ لا الإذن.
+const READ_METHODS = new Set([
+  "search_read", "read", "search", "search_count", "read_group",
+  "fields_get", "name_search", "name_get", "default_get", "web_search_read",
+]);
 const COOL_MS = [1000, 2000, 4000];
 const MAX_429_RETRIES = 4;
 let coolUntil = 0, coolStep = 0, coolSetAt = 0;
@@ -141,6 +147,15 @@ async function rpcTo(url, service, method, args, timeoutMs, attempt = 0) {
       unreadable: true, bytes: raw.length,
       head: raw.slice(0, 200).replace(/\s+/g, " "),
     }));
+    // ⚠️ والقراءةُ وحدَها تُعاد — مرّةً واحدة. ردٌّ ٢٠٠ بجسدٍ لا يُحلَّل يعني
+    //    أنّ الطلب وصل وتُرك جوابُه في الطريق، والقراءةُ لا تغيّر شيئًا
+    //    فإعادتُها بلا أثر. أمّا الكتابةُ فلا تُعاد أبدًا: قد تكون نُفِّذت،
+    //    فإعادتُها تعتمد مرحلتين أو تفتح عهدتين. حكمُها للسجلّ لا للردّ
+    //    (requestMovedFrom في odooActions.js).
+    if (attempt < 1 && READ_METHODS.has(String(args?.[4] || ""))) {
+      console.warn("↻ إعادةُ قراءةٍ سقط ردُّها: " + String(args?.[3] || "") + "." + String(args[4]));
+      return rpcTo(url, service, method, args, timeoutMs, attempt + 1);
+    }
     throw new Error("لم يصل ردٌّ مقروء من أودو — حاول مرة أخرى");
   }
   if (data.error) {
