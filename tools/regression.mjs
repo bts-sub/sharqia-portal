@@ -836,6 +836,25 @@ check('password-gate', 'لا شاشةَ قبل تغيير الكلمة الأو�
     has(SERVER, '...(err.code ? { code: err.code } : {})')],
 ]);
 
+// ⚠️ «فريقُ المدير» تعريفٌ واحدٌ في كلّ شاشة. كان «فريق القسم» يقرأ
+//   `parent_id` وحدَه، فمديرُ قسمٍ لم يُكتب اسمُه «مديرًا مباشرًا» في
+//   بطاقات موظفيه يرى «لا يوجد موظفون مرتبطون بإدارتك» وقسمُه مملوء —
+//   بينما أودو يَعُدُّه مديرًا من إدارته للقسم.
+check('team-definition', 'فريقُ المدير: مرؤوسوه وأقسامُه معًا', [
+  ['تعريفٌ واحدٌ في دالّةٍ واحدة',
+    has(ACTIONS, 'export async function managedDepartmentIds(')
+    && has(ACTIONS, 'export async function teamDomain(')],
+  ['وشاشةُ الفريق تقرؤه منها لا بنطاقٍ خاصٍّ بها',
+    has(ACTIONS, 'await teamDomain(empId), TEAM_FIELDS')],
+  ['ووارِدُ المدير يقرؤه كذلك فلا يرى موظفًا ولا يرى طلبَه',
+    has(ACTIONS, '["employee_id.department_id", "in", myDepts]')],
+  ['ولا يُقرأ parent_id وحدَه في شاشة الفريق',
+    !has(ACTIONS, '[["parent_id", "=", empId]], TEAM_FIELDS')],
+  ['والمديرُ ليس في فريق نفسِه', has(ACTIONS, '[["id", "!=", empId], ["sharqia_hide_in_lists", "=", false]]')],
+  ['وتعذُّرُ قراءة الأقسام يُعيد فارغًا ولا يُسقط الشاشة',
+    has(ACTIONS, 'تعذّرت قراءةُ أقسام المدير')],
+]);
+
 // ── التقرير ───────────────────────────────────────────────────────────
 let bad = 0;
 for (const r of results) {
