@@ -90,7 +90,7 @@ function noteBusy(sentAt) {
 
 async function rpcTo(url, service, method, args, timeoutMs, attempt = 0) {
   if (!url) throw new Error("عنوان خادم Odoo غير مضبوط");
-  let res, data, sentAt;
+  let res, data, sentAt, raw = "";
   await acquireSlot();
   try {
     await waitCool();
@@ -106,7 +106,18 @@ async function rpcTo(url, service, method, args, timeoutMs, attempt = 0) {
       throw describeNetError(e, url);
     }
     // جسم ردّ 429 يُقرأ ويُرمى (لا يبقى الاتصال معلّقًا)
-    data = res.status === 429 ? (await res.text().catch(() => ""), null) : await res.json().catch(() => null);
+    //
+    // ⚠️ ويُقرأ نصًّا ثمّ يُحلَّل، لا `res.json()` مباشرةً: حين يصل ردٌّ غير
+    //    مقروء كان يُرمى بلا أثر، فلا يُعرف أفارغٌ هو أم صفحةُ HTML من
+    //    البوّابة أم جسدٌ مقطوع. والآن يُسجَّل طرفُه في السجلّ، فيُعرف
+    //    السببُ من أوّل مرّة بدل تخمينِه.
+    if (res.status === 429) {
+      await res.text().catch(() => "");
+      data = null;
+    } else {
+      raw = await res.text().catch(() => "");
+      try { data = JSON.parse(raw); } catch { data = null; }
+    }
   } finally {
     releaseSlot();
   }
@@ -124,7 +135,12 @@ async function rpcTo(url, service, method, args, timeoutMs, attempt = 0) {
       : `خادم Odoo ردّ بخطأ ${res.status} — تحقّق من حالة البِلد على Odoo.sh`);
   }
   if (!data || typeof data !== "object" || (!data.error && !("result" in data))) {
-    console.warn("⚠️ ODOO_HTTP " + JSON.stringify({ status: res.status, service, unreadable: true }));
+    console.warn("⚠️ ODOO_HTTP " + JSON.stringify({
+      status: res.status, service,
+      call: args?.[4] ? `${args[3]}.${args[4]}` : method,
+      unreadable: true, bytes: raw.length,
+      head: raw.slice(0, 200).replace(/\s+/g, " "),
+    }));
     throw new Error("لم يصل ردٌّ مقروء من أودو — حاول مرة أخرى");
   }
   if (data.error) {

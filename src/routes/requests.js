@@ -207,6 +207,22 @@ async function assertCanAct(user, id, verb = "الاعتماد", expectStage = n
         throw forbidden("هذا الطلب بانتظار المدير المباشر لصاحبه، ولست مديرًا له.");
       return rec;
     }
+    // ⚠️ ومديرُ الموارد البشرية ينوب عن المدير المباشر لكلِّ موظّف — بقرارِ
+    //    صاحبِ النظام (٢٤ ديسمبر ٢٠٢٦)، وشاشةُ «فريقي» تعرض له المنشأةَ
+    //    كلَّها لذلك. ونيابتُه تُكتب في سجلّ الطلب باسمه، فيُعرف من اعتمد.
+    //
+    //    وثمنُها معلوم: رأيُ المدير المباشر في طلب موظفه هو سببُ وجود هذه
+    //    المرحلة، فمن اعتمدها عنه أسقطها. فلتبقَ استثناءً يُستعمل عند
+    //    الحاجة لا طريقًا معتادًا.
+    //
+    //    ولا ينوب عن أحدٍ في طلبِ نفسِه: النيابةُ عن المدير الغائب، ولا
+    //    مديرَ يغيب عن صاحب الطلب إلّا وهو هو. والأدونُ يردّه كذلك،
+    //    لكنّه يردّه برسالةٍ غامضة — فيُقال له هنا بصراحة.
+    if (user.role === "hrm") {
+      if (String(rec.empId) === "E" + user.odooEmployeeId)
+        throw forbidden("لا يمكنك اعتماد طلبك بنفسك");
+      return rec;
+    }
     // مرحلةٌ بلا صاحب (الموظف بلا مدير، أو مديره بلا حساب يعتمد) تحبس الطلب
     // إلى الأبد: صاحبه لا يعتمد لنفسه وغيره ليست مرحلته. الموارد البشرية
     // والإدارة يفكّان الاحتباس — وهما من يقع عليهما البديل تنظيميًّا.
@@ -214,6 +230,11 @@ async function assertCanAct(user, id, verb = "الاعتماد", expectStage = n
     throw forbidden("هذا الطلب بانتظار المدير المباشر");
   }
   if (user.role !== stage) {
+    // ⚠️ ومديرُ الموارد البشرية يعتمد مرحلةَ «الموارد البشرية» كما يعتمد
+    //    مرحلتَه: مصفوفةُ المراحل في الأدون تمنحه الاثنتين
+    //    (STAGE_ROLES.hr = hr, hrm, admin)، وكان الخادمُ يقارن الدورَ
+    //    بالمرحلة حرفًا بحرف فيردّه — فيرى الطلبَ في صندوقه ولا يعتمده.
+    if (user.role === "hrm" && stage === "hr") return rec;
     // ومديرُ القسم صاحبِ المرحلة يعتمدها ولو لم يحمل دورَها: قرّرت الإدارة
     // أن اعتماد مرحلة التقنية عند مدير قسم تقنية المعلومات، ودورُه في
     // البوابة «مدير» لفريقه — ولا يحمل حسابٌ دورين.
@@ -285,28 +306,34 @@ async function assertSignedIfSettlement(user, data) {
 }
 
 
+// ---------------------------------------------------------------------------
+// ضغطةٌ واحدةٌ تصل أودو
+//
+// ⚠️ الاعتمادُ يمرّ بأودو على السحابة، وقد يتأخّر ثوانيَ: فيظنّ المعتمِدُ
+//    الزرَّ معلّقًا ويضغطه ثانيةً وثالثة. وحارسُ `expectStage` يردّ الضغطةَ
+//    الثانيةَ متى وصلت بعد أن تحرّك الطلب — لكنّ ضغطتين تخرجان معًا قبل أن
+//    يتحرّك شيءٌ تمرّان كلتاهما، فتعبر مرحلتان بضغطةٍ واحدةٍ في النيّة.
+//
+// ⚠️ فالطلبُ الواحد لا يُعالَج إلّا مرّةً في آن: ما يصل في أثناء إجراءٍ جارٍ
+//    يأخذ نتيجةَ ذلك الإجراء نفسِه — نجاحَه أو خطأه — ولا يخرج إلى أودو.
+//    وبعد أن يستقرّ، تُقبل محاولةٌ جديدة: المنعُ على التزامن لا على الإعادة.
+// ---------------------------------------------------------------------------
+const actingOn = new Map();
+
+function onceOnRequest(id, run) {
+  const key = String(id || "");
+  const running = actingOn.get(key);
+  if (running) return running;
+  const p = Promise.resolve().then(run)
+    .finally(() => { if (actingOn.get(key) === p) actingOn.delete(key); });
+  actingOn.set(key, p);
+  return p;
+}
+
 router.post("/requests/:id/approve", async (req, res, next) => {
   try {
     if (!isTestMode()) {
-      // ⚠️ فحصُ المرحلة يُعيد سجلّ الطلب فيُستعمل بعده: كان فحصا التوقيع
-      // يقرآن الطلب كاملًا من أودو، كلٌّ على حدة — قراءتان متطابقتان تكلّفان
-      // نحو ثانيةٍ ونصف قِيست، قبل اعتمادٍ لا يكلّف ربعها. فكان المستخدم
-      // يضغط «اعتماد» ويظنّه معلّقًا. وما يحتاجه الفحصان هو الخدمة والتصنيف
-      // والحالة، وثلاثتها في سجلّ المرحلة أصلًا.
-      const rec = await assertCanAct(req.user, req.params.id, "الاعتماد",
-        req.body?.expectStage);
-      // التوقيع يُحفظ قبل الاعتماد لا بعده: الخطاب يُولَّد داخل الاعتماد نفسه،
-      // فتوقيعٌ يُحفظ بعده يأتي متأخرًا عن المستند الذي صدر بلا توقيع.
-      if (req.body?.signature)
-        await runAction("me.signature", { image: req.body.signature }, { user: req.user });
-      await assertSignedIfLetter(req.user, rec);
-      await assertSignedIfSettlement(req.user, rec);
-      // الموقعُ يمرّ كما أرسله الجهاز: الفحصُ في odooActions على الخادم
-      const { data } = await runAction("request.approve", {
-        id: Number(req.params.id),
-        lat: req.body?.lat, lng: req.body?.lng, accuracy: req.body?.accuracy,
-      }, { user: req.user });
-      dropUser(req.user?.id);
+      const data = await onceOnRequest(req.params.id, () => approveOnce(req));
       return res.json(data);
     }
     const r = await wf.approveRequest({
@@ -316,6 +343,32 @@ router.post("/requests/:id/approve", async (req, res, next) => {
     res.json(r);
   } catch (e) { next(ruleError(e)); }
 });
+
+async function approveOnce(req) {
+  // ⚠️ فحصُ المرحلة يُعيد سجلّ الطلب فيُستعمل بعده: كان فحصا التوقيع
+  // يقرآن الطلب كاملًا من أودو، كلٌّ على حدة — قراءتان متطابقتان تكلّفان
+  // نحو ثانيةٍ ونصف قِيست، قبل اعتمادٍ لا يكلّف ربعها. فكان المستخدم
+  // يضغط «اعتماد» ويظنّه معلّقًا. وما يحتاجه الفحصان هو الخدمة والتصنيف
+  // والحالة، وثلاثتها في سجلّ المرحلة أصلًا.
+  const rec = await assertCanAct(req.user, req.params.id, "الاعتماد",
+    req.body?.expectStage);
+  // التوقيع يُحفظ قبل الاعتماد لا بعده: الخطاب يُولَّد داخل الاعتماد نفسه،
+  // فتوقيعٌ يُحفظ بعده يأتي متأخرًا عن المستند الذي صدر بلا توقيع.
+  if (req.body?.signature)
+    await runAction("me.signature", { image: req.body.signature }, { user: req.user });
+  await assertSignedIfLetter(req.user, rec);
+  await assertSignedIfSettlement(req.user, rec);
+  // الموقعُ يمرّ كما أرسله الجهاز: الفحصُ في odooActions على الخادم.
+  // و«before» حالُ الطلب قبل النداء — به يُعرف أتمَّ الاعتمادُ أم لا متى
+  // سقط ردُّ أودو في الطريق (requestMovedFrom في odooActions).
+  const { data } = await runAction("request.approve", {
+    id: Number(req.params.id),
+    before: { state: rec.state, stageIndex: rec.stageIndex },
+    lat: req.body?.lat, lng: req.body?.lng, accuracy: req.body?.accuracy,
+  }, { user: req.user });
+  dropUser(req.user?.id);
+  return data;
+}
 
 // ردّ المرافق في مهمّة عمل، أو ردّ مديره على انتدابه. الطرف يُستنتج من
 // العلاقة على الخادم، فلا يقول العميل من هو.
@@ -347,8 +400,14 @@ router.post("/requests/:id/note", async (req, res, next) => {
 router.post("/requests/:id/reject", async (req, res, next) => {
   try {
     if (!isTestMode()) {
-      await assertCanAct(req.user, req.params.id, "الرفض");
-      const { data } = await runAction("request.reject", { id: Number(req.params.id) }, { user: req.user });
+      const data = await onceOnRequest(req.params.id, async () => {
+        const rec = await assertCanAct(req.user, req.params.id, "الرفض");
+        const out = await runAction("request.reject", {
+          id: Number(req.params.id),
+          before: { state: rec.state, stageIndex: rec.stageIndex },
+        }, { user: req.user });
+        return out.data;
+      });
       return res.json(data);
     }
     res.json(wf.rejectRequest({ user: req.user, id: req.params.id, note: req.body?.note || "" }));
