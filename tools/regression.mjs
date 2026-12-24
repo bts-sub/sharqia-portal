@@ -845,7 +845,7 @@ check('team-definition', 'فريقُ المدير: مرؤوسوه وأقسامُ
     has(ACTIONS, 'export async function managedDepartmentIds(')
     && has(ACTIONS, 'export async function teamDomain(')],
   ['وشاشةُ الفريق تقرؤه منها لا بنطاقٍ خاصٍّ بها',
-    has(ACTIONS, 'await teamDomain(empId), TEAM_FIELDS')],
+    has(ACTIONS, 'await teamDomain(empId, ctx?.user?.role), TEAM_FIELDS')],
   ['ووارِدُ المدير يقرؤه كذلك فلا يرى موظفًا ولا يرى طلبَه',
     has(ACTIONS, '["employee_id.department_id", "in", myDepts]')],
   ['ولا يُقرأ parent_id وحدَه في شاشة الفريق',
@@ -853,6 +853,54 @@ check('team-definition', 'فريقُ المدير: مرؤوسوه وأقسامُ
   ['والمديرُ ليس في فريق نفسِه', has(ACTIONS, '[["id", "!=", empId], ["sharqia_hide_in_lists", "=", false]]')],
   ['وتعذُّرُ قراءة الأقسام يُعيد فارغًا ولا يُسقط الشاشة',
     has(ACTIONS, 'تعذّرت قراءةُ أقسام المدير')],
+]);
+
+const REQS = read('src/routes/requests.js');
+const ODOOCL = read('src/lib/odooClient.js');
+// محتوى قائمة ما يُعاد وحدَه — لا الملفُّ كلُّه: فيه `write` و`create`
+// مُصدَّرتين، فالبحثُ العامُّ عنهما يُسقط الفحصَ بلا سبب.
+const READ_SET = (ODOOCL.match(/const READ_METHODS = new Set\(\[([\s\S]*?)\]\)/) || ['', ''])[1];
+
+check('approve-once', 'الاعتماد: ضغطةٌ واحدةٌ تصل أودو، ولا خطأَ كاذبٌ بعد نجاح', [
+  ['الطلبُ الواحد لا يُعالَج إلّا مرّةً في آن',
+    has(REQS, 'function onceOnRequest(') && has(REQS, 'const actingOn = new Map()')],
+  ['والاعتمادُ يمرّ به', has(REQS, 'onceOnRequest(req.params.id, () => approveOnce(req))')],
+  ['والرفضُ كذلك', has(REQS, 'onceOnRequest(req.params.id, async () => {')],
+  ['والقفلُ يُفكّ مهما انتهى الإجراء', has(REQS, 'actingOn.delete(key)')],
+  ['وحالُ الطلب قبل النداء تُرسَل مع الاعتماد',
+    has(REQS, 'before: { state: rec.state, stageIndex: rec.stageIndex }')],
+  ['والسجلُّ هو الحَكَم متى سقط الردّ',
+    has(ACTIONS, 'async function requestMovedFrom(')
+    && has(ACTIONS, 'await requestMovedFrom(id, params?.before)')],
+  ['وبلا «before» لا يُظنُّ النجاحُ بلا دليل',
+    has(ACTIONS, 'if (!before || before.state === undefined) return null;')],
+  ['والاعتمادُ المستردُّ يُعلَّم ليُعرف في السجلّ',
+    has(ACTIONS, 'الاعتماد تمّ رغم ردٍّ غير مقروء')
+    && has(ACTIONS, 'recovered: true')],
+  ['وجسدُ الردِّ غيرِ المقروء يُسجَّل طرفُه فيُعرف سببُه',
+    has(ODOOCL, 'unreadable: true, bytes: raw.length')],
+  ['والقراءةُ وحدَها تُعاد متى سقط ردُّها',
+    has(ODOOCL, 'const READ_METHODS = new Set([')
+    && has(ODOOCL, 'if (attempt < 1 && READ_METHODS.has(String(args?.[4] || "")))')],
+  ['ولا كتابةَ في قائمة ما يُعاد',
+    !!READ_SET && !/"(write|create|unlink|copy|action_)/.test(READ_SET)],
+  ['وحارسُ الضغطةِ المتأخّرة باقٍ', has(REQS, 'expectStage != null')],
+]);
+
+check('hrm-reach', 'مديرُ الموارد البشرية: فريقُه المنشأة، ومرحلتُه تُقبل منه', [
+  ['فريقُه المنشأةُ كلُّها', has(ACTIONS, 'const TEAM_IS_EVERYONE = ["hrm", "admin"]')
+    && has(ACTIONS, 'if (TEAM_IS_EVERYONE.includes(String(role || ""))) return base;')],
+  ['ووارِدُه كوارِدِ الموارد البشرية',
+    has(ACTIONS, '["hr", "hrm", "finance", "it", "admin"].includes(role)')],
+  ['ويعتمد مرحلةَ «الموارد البشرية»',
+    has(REQS, 'if (user.role === "hrm" && stage === "hr") return rec;')],
+  ['وينوب عن المدير المباشر', has(REQS, 'if (user.role === "hrm") {')],
+  ['ولا ينوب في طلبِ نفسِه',
+    countOf(REQS, 'throw forbidden("لا يمكنك اعتماد طلبك بنفسك")') === 2],
+  ['والأدونُ يحكم بالحكم نفسِه لا بغيره',
+    has(ACTIONS, 'export async function teamDomain(empId, role = "")')],
+  ['وموظّفُ الموارد لا ينوب عن المدير — الحدُّ القديم باقٍ',
+    has(REQS, 'throw forbidden("هذا الطلب بانتظار المدير المباشر")')],
 ]);
 
 // ── التقرير ───────────────────────────────────────────────────────────

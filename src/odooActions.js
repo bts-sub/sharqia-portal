@@ -769,14 +769,53 @@ export async function managedDepartmentIds(empId) {
   }
 }
 
-/** نطاقُ «فريقي» على hr.employee — يستثني صاحبَه وحساباتِ النظام. */
-export async function teamDomain(empId) {
-  const deptIds = await managedDepartmentIds(empId);
+/** نطاقُ «فريقي» على hr.employee — يستثني صاحبَه وحساباتِ النظام.
+ *
+ * ⚠️ ومديرُ الموارد البشرية فريقُه المنشأةُ كلُّها، ومعها موظفو إدارته:
+ *    مسؤوليتُه ملفُّ كلِّ موظف، ومرحلةُ «الموارد البشرية» تأتيه عن الجميع،
+ *    ومرحلةُ «المدير المباشر» ينوب فيها عمّن لا مديرَ له. فكانت شاشةُ
+ *    «فريقي» تعرض له مرؤوسيه المباشرين وحدَهم — ولا مرؤوسَ له غالبًا —
+ *    فتخرج فارغةً وهو من يُسأل عن الكلّ.
+ */
+const TEAM_IS_EVERYONE = ["hrm", "admin"];
+
+export async function teamDomain(empId, role = "") {
   const base = [["id", "!=", empId], ["sharqia_hide_in_lists", "=", false]];
+  if (TEAM_IS_EVERYONE.includes(String(role || ""))) return base;
+  const deptIds = await managedDepartmentIds(empId);
   return deptIds.length
     ? [...base, "|", ["parent_id", "=", empId],
       ["department_id", "in", deptIds]]
     : [...base, ["parent_id", "=", empId]];
+}
+
+/** هل تحرّك الطلبُ عمّا كان عليه قبل الإجراء؟ — السجلُّ هو الحَكَم لا الردّ.
+ *
+ * ⚠️ ردُّ أودو ليس دليلًا على ما جرى: الاعتمادُ يُنفَّذ ويُثبَّت في القاعدة،
+ *    ثمّ ينقطع جسدُ الردّ في الطريق، فيقرأ العميلُ «لم يصل ردٌّ مقروء من
+ *    أودو» ويُشعل خطأً أحمرَ تحت زرٍّ نجح. وقع في HR-REQ-00500: وصل إشعارُ
+ *    «اعتُمد — انتقل إلى مدير الموارد البشرية» إلى جوّال صاحب الطلب، ومسارُ
+ *    الطلب انتقل إلى الموارد البشرية، والشاشةُ تقول «حاول مرّة أخرى». فيضغط
+ *    المعتمِد ثانيةً على اعتمادٍ تمّ.
+ *
+ * ⚠️ والمقارنةُ بما كان قبل النداء لا بقيمةٍ متوقَّعة: الاعتمادُ قد ينقل
+ *    مرحلةً أو يُغلق الطلبَ أو يرجع به إلى الموارد البشرية (اعتراضُ العامل
+ *    على مخالصته) — وكلُّها «تحرَّك». وبلا `before` لا حكمَ: يُرمى الخطأ كما
+ *    هو، فظنُّ النجاحِ بلا دليلٍ أسوأُ من رسالةِ خطأٍ صادقة.
+ */
+async function requestMovedFrom(id, before) {
+  if (!before || before.state === undefined) return null;
+  try {
+    const [r] = await odoo.searchRead("sharqia.portal.request",
+      [["id", "=", id]], ["name", "state", "stage_index"], { limit: 1 });
+    if (!r) return null;
+    const sameState = String(r.state || "") === String(before.state || "");
+    const sameIdx = Number(r.stage_index || 0) === Number(before.stageIndex || 0);
+    return (sameState && sameIdx) ? null : r;
+  } catch (e) {
+    console.warn("⚠️ تعذّرت قراءةُ حال الطلب بعد إجراءٍ فشل ردُّه:", e.message);
+    return null;
+  }
 }
 
 export async function ownedStagesByDepartment(empId) {
@@ -3171,7 +3210,7 @@ const actions = {
         if (!empId) return { records: [] };
         // الفريقُ بالتعريف الواحد — انظر teamDomain أعلى الملفّ.
         const recs = await odoo.searchRead("hr.employee",
-          await teamDomain(empId), TEAM_FIELDS, { limit: 200 });
+          await teamDomain(empId, ctx?.user?.role), TEAM_FIELDS, { limit: 500 });
         if (!recs.length) return { records: [] };
         const ids = recs.map((r) => r.id);
         const today = new Date().toISOString().slice(0, 10);
@@ -3181,14 +3220,14 @@ const actions = {
         const [att, lv, rq] = await Promise.all([
           safe(odoo.searchRead("hr.attendance",
             [["employee_id", "in", ids], ["check_in", ">=", `${today} 00:00:00`]],
-            ["employee_id"], { limit: 500 })),
+            ["employee_id"], { limit: 1500 })),
           safe(odoo.searchRead("hr.leave",
             [["employee_id", "in", ids], ["state", "=", "validate"],
               ["request_date_from", "<=", today], ["request_date_to", ">=", today]],
-            ["employee_id"], { limit: 500 })),
+            ["employee_id"], { limit: 1500 })),
           safe(odoo.searchRead("sharqia.portal.request",
             [["employee_id", "in", ids], ["state", "not in", CLOSED_STATES]],
-            ["employee_id"], { limit: 500 })),
+            ["employee_id"], { limit: 1500 })),
         ]);
         const present = new Set(att.map((a) => a.employee_id?.[0]));
         const onLeave = new Set(lv.map((a) => a.employee_id?.[0]));
@@ -3898,7 +3937,11 @@ const actions = {
             ["employee_id.department_id", "in", myDepts]]
           : [["employee_id.parent_id", "=", empId],
             ["employee_id", "!=", empId]];            // لا اعتماد ذاتي
-      } else if (["hr", "finance", "it", "admin"].includes(role)) {
+        // ⚠️ و«hrm» في القائمة أدناه لا هنا: كان دورُ مدير الموارد البشرية
+        //   ساقطًا من فرعَي الدور كليهما، فلا يصله إلّا ما هو في وارد الموظف
+        //   العاديّ — صندوقٌ شبه فارغ لمن تأتيه مرحلةُ «الموارد البشرية» عن
+        //   كلّ موظفٍ في المنشأة ومرحلتُه هو «مدير الموارد البشرية».
+      } else if (["hr", "hrm", "finance", "it", "admin"].includes(role)) {
         roleDomain = [["state", "not in", CLOSED_STATES],
           ["state", "!=", "employee"]];
         // ⚠️ والبلاغاتُ السريّةُ تُستثنى من وارِد حَمَلةِ الأدوار كلِّهم
@@ -4122,17 +4165,27 @@ const actions = {
 
   // اعتماد/رفض من التطبيق: التحقق من الصلاحية يتم في الـ backend، ثم ينفّذ Odoo الانتقال
   async "request.approve"(params, ctx) {
+    const id = Number(params?.id || 0);
     return withOdoo(
       async () => {
         // ⚠️ ولا قيدَ مكانٍ هنا: المعتمِدون يعتمدون من أيِّ مكان بقرار
         //    الإدارة. والقيدُ باقٍ في البصمة وحدَها.
         // اسم المعتمِد للسجل، وحسابه ليُطبع توقيعه المحفوظ على الخطاب الصادر
-        await odoo.execKw("sharqia.portal.request", "action_approve", [[params.id]],
-          { context: {
-            portal_actor: ctx?.user?.name || "",
-            portal_actor_login: ctx?.user?.login || "",
-            portal_actor_employee: Number(ctx?.user?.odooEmployeeId) || 0,
-          } });
+        try {
+          await odoo.execKw("sharqia.portal.request", "action_approve", [[id]],
+            { context: {
+              portal_actor: ctx?.user?.name || "",
+              portal_actor_login: ctx?.user?.login || "",
+              portal_actor_employee: Number(ctx?.user?.odooEmployeeId) || 0,
+            } });
+        } catch (e) {
+          const after = await requestMovedFrom(id, params?.before);
+          if (!after) throw e;
+          console.warn("↷ الاعتماد تمّ رغم ردٍّ غير مقروء:",
+            after.name || id, e.message);
+          return { ok: true, state: after.state,
+            stageIndex: Number(after.stage_index || 0), recovered: true };
+        }
         return { ok: true };
       },
       async () => ({ ok: true }),
@@ -4292,14 +4345,24 @@ const actions = {
   },
 
   async "request.reject"(params, ctx) {
+    const id = Number(params?.id || 0);
     return withOdoo(
       async () => {
-        await odoo.execKw("sharqia.portal.request", "action_reject", [[params.id]],
-          { context: {
-            portal_actor: ctx?.user?.name || "",
-            portal_actor_login: ctx?.user?.login || "",
-            portal_actor_employee: Number(ctx?.user?.odooEmployeeId) || 0,
-          } });
+        try {
+          await odoo.execKw("sharqia.portal.request", "action_reject", [[id]],
+            { context: {
+              portal_actor: ctx?.user?.name || "",
+              portal_actor_login: ctx?.user?.login || "",
+              portal_actor_employee: Number(ctx?.user?.odooEmployeeId) || 0,
+            } });
+        } catch (e) {
+          const after = await requestMovedFrom(id, params?.before);
+          if (!after) throw e;
+          console.warn("↷ الرفضُ تمّ رغم ردٍّ غير مقروء:",
+            after.name || id, e.message);
+          return { ok: true, state: after.state,
+            stageIndex: Number(after.stage_index || 0), recovered: true };
+        }
         return { ok: true };
       },
       async () => ({ ok: true }),

@@ -50,6 +50,12 @@ function describeNetError(e, url) {
 //    والعدّادات والصور من جوالات كل الفروع، والبائع واقفٌ على زرٍّ معلّق. ما يأتي من طلبٍ غير GET (urgentLane في
 //    server.js) يخرج قبل كل قراءةٍ منتظرة، والقراءة لا تأخذ آخر مكان (READ_CAP) فيبقى دائمًا مكانٌ لكتابةٍ تصل.
 //    العدد الكلي لا يزيد (ODOO_MAX_INFLIGHT)، فلا يزيد ما يحجبه أودو.
+// نداءاتُ قراءةٍ لا أثرَ لها: إعادتُها آمنةٌ متى سقط جسدُ الردّ في الطريق.
+// وما ليس هنا لا يُعاد — ولو كان قراءةً — فالأصلُ المنعُ لا الإذن.
+const READ_METHODS = new Set([
+  "search_read", "read", "search", "search_count", "read_group",
+  "fields_get", "name_search", "name_get", "default_get", "web_search_read",
+]);
 const COOL_MS = [1000, 2000, 4000];
 const MAX_429_RETRIES = 4;
 let coolUntil = 0, coolStep = 0, coolSetAt = 0;
@@ -90,7 +96,7 @@ function noteBusy(sentAt) {
 
 async function rpcTo(url, service, method, args, timeoutMs, attempt = 0) {
   if (!url) throw new Error("عنوان خادم Odoo غير مضبوط");
-  let res, data, sentAt;
+  let res, data, sentAt, raw = "";
   await acquireSlot();
   try {
     await waitCool();
@@ -106,7 +112,18 @@ async function rpcTo(url, service, method, args, timeoutMs, attempt = 0) {
       throw describeNetError(e, url);
     }
     // جسم ردّ 429 يُقرأ ويُرمى (لا يبقى الاتصال معلّقًا)
-    data = res.status === 429 ? (await res.text().catch(() => ""), null) : await res.json().catch(() => null);
+    //
+    // ⚠️ ويُقرأ نصًّا ثمّ يُحلَّل، لا `res.json()` مباشرةً: حين يصل ردٌّ غير
+    //    مقروء كان يُرمى بلا أثر، فلا يُعرف أفارغٌ هو أم صفحةُ HTML من
+    //    البوّابة أم جسدٌ مقطوع. والآن يُسجَّل طرفُه في السجلّ، فيُعرف
+    //    السببُ من أوّل مرّة بدل تخمينِه.
+    if (res.status === 429) {
+      await res.text().catch(() => "");
+      data = null;
+    } else {
+      raw = await res.text().catch(() => "");
+      try { data = JSON.parse(raw); } catch { data = null; }
+    }
   } finally {
     releaseSlot();
   }
@@ -124,7 +141,21 @@ async function rpcTo(url, service, method, args, timeoutMs, attempt = 0) {
       : `خادم Odoo ردّ بخطأ ${res.status} — تحقّق من حالة البِلد على Odoo.sh`);
   }
   if (!data || typeof data !== "object" || (!data.error && !("result" in data))) {
-    console.warn("⚠️ ODOO_HTTP " + JSON.stringify({ status: res.status, service, unreadable: true }));
+    console.warn("⚠️ ODOO_HTTP " + JSON.stringify({
+      status: res.status, service,
+      call: args?.[4] ? `${args[3]}.${args[4]}` : method,
+      unreadable: true, bytes: raw.length,
+      head: raw.slice(0, 200).replace(/\s+/g, " "),
+    }));
+    // ⚠️ والقراءةُ وحدَها تُعاد — مرّةً واحدة. ردٌّ ٢٠٠ بجسدٍ لا يُحلَّل يعني
+    //    أنّ الطلب وصل وتُرك جوابُه في الطريق، والقراءةُ لا تغيّر شيئًا
+    //    فإعادتُها بلا أثر. أمّا الكتابةُ فلا تُعاد أبدًا: قد تكون نُفِّذت،
+    //    فإعادتُها تعتمد مرحلتين أو تفتح عهدتين. حكمُها للسجلّ لا للردّ
+    //    (requestMovedFrom في odooActions.js).
+    if (attempt < 1 && READ_METHODS.has(String(args?.[4] || ""))) {
+      console.warn("↻ إعادةُ قراءةٍ سقط ردُّها: " + String(args?.[3] || "") + "." + String(args[4]));
+      return rpcTo(url, service, method, args, timeoutMs, attempt + 1);
+    }
     throw new Error("لم يصل ردٌّ مقروء من أودو — حاول مرة أخرى");
   }
   if (data.error) {
