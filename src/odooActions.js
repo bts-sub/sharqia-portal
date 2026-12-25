@@ -3319,10 +3319,21 @@ const actions = {
   //   مصفوفة موظفين تجريبية مثبّتة في الحزمة — هذا يجعلها بيانات أودو الحقيقية.
   async "team.list"(params, ctx) {
     const empId = ctx?.user?.odooEmployeeId;
-    const TEAM_FIELDS = EMP_FIELDS.filter((f) => !f.startsWith("image_")); // الصور تُثقل الرد
+    // ⚠️ والرقمُ الوظيفيُّ منها: `mapEmployee` تقرؤه من `registration_number`
+    //    وهو ليس في `EMP_FIELDS`، فكان كلُّ صفٍّ في شاشة الفريق يعرض «#»
+    //    فارغةً والرقمُ موجودٌ في أودو (D1025 مثلًا). والبحثُ في الشاشة
+    //    «بالاسم أو الرقم» يبحث في فراغ.
+    // ⚠️ ويمرّ بـ`availableFields`: `registration_number` حقلٌ يأتي من
+    //    موديولٍ قد لا يكون مثبَّتًا، وطلبُ حقلٍ غيرِ موجودٍ يُسقط القراءةَ
+    //    كلَّها فتخرج الشاشةُ فارغة.
+    const wanted = [...EMP_FIELDS, "registration_number", "barcode"]
+      .filter((f) => !f.startsWith("image_"));      // الصور تُثقل الرد
     return withOdoo(
       async () => {
         if (!empId) return { records: [] };
+        // ⚠️ وقراءةُ الحقول داخل الغلاف لا قبله: ما يسقط خارجَه يخرج خطأً
+        //    عاريًا بدل شاشةٍ فارغةٍ مهذّبة.
+        const TEAM_FIELDS = await availableFields("hr.employee", wanted);
         // الفريقُ بالتعريف الواحد — انظر teamDomain أعلى الملفّ.
         const recs = await odoo.searchRead("hr.employee",
           await teamDomain(empId, ctx?.user?.role), TEAM_FIELDS, { limit: 500 });
