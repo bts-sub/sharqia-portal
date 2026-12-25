@@ -810,7 +810,10 @@ export async function teamRequestDomain(empId) {
  *    «فريقي» تعرض له مرؤوسيه المباشرين وحدَهم — ولا مرؤوسَ له غالبًا —
  *    فتخرج فارغةً وهو من يُسأل عن الكلّ.
  */
-const TEAM_IS_EVERYONE = ["hrm", "admin"];
+// ⚠️ والموارد البشرية معهم: مسؤوليتُها ملفُّ كلِّ موظّفٍ وحضورُه، وشاشةُ
+//    «فريقي» عندها قائمةُ المنشأة مرتَّبةً بالأقسام — لا مرؤوسيها
+//    المباشرين وحدَهم، ولا مرؤوسَ لها غالبًا فتخرج فارغة.
+const TEAM_IS_EVERYONE = ["hr", "hrm", "admin"];
 
 export async function teamDomain(empId, role = "") {
   const base = [["id", "!=", empId], ["sharqia_hide_in_lists", "=", false]];
@@ -896,6 +899,20 @@ const DISC_FIELDS = ["name", "employee_id", "violation_id", "category",
 // أوقات أودو بالتوقيت العالمي بلا علامة ("2026-09-17 09:30:00") — تُعاد ISO
 // صريحةً فيعرضها الهاتف بتوقيته، ويُحوَّل ما يرسله الهاتف إلى صيغة أودو.
 const odooDtToIso = (v) => (v ? String(v).replace(" ", "T") + "Z" : null);
+
+/** ساعةُ أودو بتوقيت الرياض — «08:05».
+ *
+ * ⚠️ أودو يخزّن الأوقاتَ بتوقيت غرينتش، والمنشأةُ كلُّها في الرياض
+ *    (+٣ بلا توقيتٍ صيفيّ). فبصمةُ الثامنة صباحًا تُقرأ «05:00» إن
+ *    قُطعت من النصّ مباشرةً — وهو ما كان يحدث في شاشات الفريق.
+ */
+const odooDtToRiyadhTime = (v) => {
+  if (!v) return "";
+  const at = new Date(odooDtToIso(v));
+  if (Number.isNaN(at.getTime())) return "";
+  const riyadh = new Date(at.getTime() + 3 * 3600 * 1000);
+  return riyadh.toISOString().slice(11, 16);
+};
 function isoToOdooDt(v) {
   if (!v) return false;
   const d = new Date(v);
@@ -2352,18 +2369,63 @@ async function resolveBeneficiary(params, ctx) {
   if (!want || want === me) return me;
 
   const role = ctx?.user?.role || "employee";
-  if (["hr", "admin"].includes(role)) {
+  if (["hr", "hrm", "admin"].includes(role)) {
     const ok = await odoo.searchRead("hr.employee", [["id", "=", want]], ["name"], { limit: 1 });
     if (!ok.length) throw new Error(`لا يوجد موظف بالرقم ${want} في أودو`);
     return want;
   }
-  if (role === "manager") {
-    const sub = await odoo.searchRead("hr.employee",
-      [["id", "=", want], ["parent_id", "=", me]], ["name"], { limit: 1 });
-    if (!sub.length) throw new Error("لا يمكنك تقديم طلب نيابةً عن موظف ليس ضمن فريقك المباشر.");
-    return want;
+  // ⚠️ ومديرُه فعلًا لا حاملُ دور «مدير»: التعريفُ الواحد — سلسلةُ الإدارة
+  //   أو إدارةُ القسم — هو نفسُه في شاشة «فريقي» ووارِد الطلبات والاعتماد.
+  if (!(await isLineManagerOf(me, want)))
+    throw new Error("لا يمكنك تقديم طلب نيابةً عن موظف ليس ضمن فريقك.");
+  // ⚠️ ولا كلُّ طلبٍ يُرفع عن الرجل: بقرار صاحب النظام (٢٥ ديسمبر ٢٠٢٦)
+  //   المديرُ يطلب لنفسه، ولا يرفع لفريقه إلّا ما يبدأ منه هو — مهمّةُ عملٍ
+  //   يُكلّف بها، وترقيةٌ أو مكافأةٌ يوصي بها، وعهدةٌ يطلبها لجهازٍ، وتصحيحُ
+  //   بصمةٍ يشهد عليه.
+  //
+  //   وما عداه شأنُ صاحبه وحدَه: إجازتُه، وسلفتُه، وشكواه، وبياناتُه
+  //   وحسابُه البنكيُّ، ومخالصتُه واستقالتُه. وطلبُ غيرِه عنه يُلزمه بما لم
+  //   يطلب — وبعضُه يُنقص رصيدَه أو راتبَه.
+  const svc = String(params?.service || "").trim();
+  const allowed = await managerOnBehalfServices();
+  if (svc && !allowed.includes(svc))
+    throw new Error(
+      `«${svc}» يطلبها الموظفُ لنفسه. وما تَرفعه لفريقك: `
+      + `${allowed.join("، ")}.`);
+  return want;
+}
+
+// ---------------------------------------------------------------------------
+// ما يرفعه المديرُ نيابةً عن موظفي فريقه
+//
+// ⚠️ والقائمةُ في الإعدادات لا في الكود: تقسيمُ ما يُرفع عن الرجل وما لا
+//    يُرفع قرارٌ إداريٌّ يتبدّل، وتبديلُه لا يصحُّ أن ينتظر نشرَ إصدار.
+//    وفارغٌ = لا شيء: صمتُ الإعداد لا يُفتح به البابُ كلُّه.
+// ---------------------------------------------------------------------------
+const MANAGER_ONBEHALF_DEFAULT = [
+  "مهمة عمل", "ترقية", "زيادة راتب", "تعديل راتب", "مكافأة",
+  "عهدة جديدة", "تصحيح حضور", "تصحيح بصمة", "تصحيح انصراف",
+];
+let onBehalfCache = { at: 0, list: null };
+
+export async function managerOnBehalfServices() {
+  if (onBehalfCache.list && Date.now() - onBehalfCache.at < 120 * 1000)
+    return onBehalfCache.list;
+  let list = MANAGER_ONBEHALF_DEFAULT;
+  try {
+    const raw = await odoo.execKw("ir.config_parameter", "get_param",
+      ["sharqia_portal.manager_onbehalf_services", ""]);
+    const text = String(raw || "").trim();
+    if (text) {
+      const parts = text.replace(/[،؛;\n\r]/g, ",").split(",")
+        .map((s) => s.trim()).filter(Boolean);
+      if (parts.length) list = parts;
+    }
+  } catch (e) {
+    console.warn("⚠️ تعذّرت قراءةُ خدمات النيابة — المفترضةُ هي:", e.message);
   }
-  throw new Error("لا تملك صلاحية تقديم طلب نيابةً عن موظف آخر.");
+  onBehalfCache = { at: Date.now(), list };
+  return list;
 }
 
 // ---- تعريف الـ actions ----
@@ -3264,29 +3326,54 @@ const actions = {
         // المصادر الثلاثة بالتوازي، وكلٌّ يفشل وحده دون إسقاط شاشة الفريق
         const safe = (p) => p.catch(() => []);
         const [att, lv, rq] = await Promise.all([
+          // ⚠️ والساعةُ تُقرأ لا وجودُ البصمة وحدَه: المديرُ يريد «حضر
+          //   ٨:٠٥» لا «حاضر». وبصماتُ اليوم تُرتَّب تصاعديًّا فيكون
+          //   أوّلُها حضورَه وآخرُها انصرافَه.
           safe(odoo.searchRead("hr.attendance",
             [["employee_id", "in", ids], ["check_in", ">=", `${today} 00:00:00`]],
-            ["employee_id"], { limit: 1500 })),
+            ["employee_id", "check_in", "check_out"],
+            { limit: 1500, order: "check_in asc" })),
           safe(odoo.searchRead("hr.leave",
             [["employee_id", "in", ids], ["state", "=", "validate"],
               ["request_date_from", "<=", today], ["request_date_to", ">=", today]],
-            ["employee_id"], { limit: 1500 })),
+            ["employee_id", "holiday_status_id"], { limit: 1500 })),
           safe(odoo.searchRead("sharqia.portal.request",
             [["employee_id", "in", ids], ["state", "not in", CLOSED_STATES]],
             ["employee_id"], { limit: 1500 })),
         ]);
-        const present = new Set(att.map((a) => a.employee_id?.[0]));
-        const onLeave = new Set(lv.map((a) => a.employee_id?.[0]));
+        // الساعةُ بتوقيت الرياض: أودو يخزّن عالميًّا، والمديرُ يقرأ بساعته
+        const hhmm = (v) => (v ? odooDtToRiyadhTime(v) : "");
+        const inAt = {}, outAt = {};
+        for (const a of att) {
+          const k = a.employee_id?.[0];
+          if (!k) continue;
+          if (!inAt[k]) inAt[k] = hhmm(a.check_in);     // أوّلُ بصمةٍ حضورُه
+          if (a.check_out) outAt[k] = hhmm(a.check_out); // وآخرُ انصرافٍ هو
+        }
+        const leaveKind = {};
+        for (const l of lv) {
+          const k = l.employee_id?.[0];
+          if (k) leaveKind[k] = l.holiday_status_id?.[1] || "في إجازة";
+        }
+        const present = new Set(Object.keys(inAt).map(Number));
+        const onLeave = new Set(Object.keys(leaveKind).map(Number));
         for (const r of rq) { const k = r.employee_id?.[0]; if (k) open[k] = (open[k] || 0) + 1; }
-        return {
-          records: recs.map((r) => ({
-            ...mapEmployee(r),
-            att: onLeave.has(r.id) ? "on_leave" : present.has(r.id) ? "present" : "no_checkin",
-            leave: onLeave.has(r.id) ? "في إجازة" : "-",
-            openReq: open[r.id] || 0,
-            shift: "",
-          })),
-        };
+        const records = recs.map((r) => ({
+          ...mapEmployee(r),
+          att: onLeave.has(r.id) ? "on_leave" : present.has(r.id) ? "present" : "no_checkin",
+          leave: leaveKind[r.id] || "-",
+          checkIn: inAt[r.id] || "",
+          checkOut: outAt[r.id] || "",
+          openReq: open[r.id] || 0,
+          shift: "",
+        }));
+        // ⚠️ ومرتَّبةٌ بالقسم ثمّ بالاسم: الموارد البشرية ترى المنشأةَ
+        //   كلَّها في شاشةٍ واحدة، فبلا ترتيبٍ تكون قائمةً مبعثرةً لا
+        //   تُقرأ. والترتيبُ هنا لا في الجهاز: المصدرُ واحد.
+        records.sort((a, b) =>
+          String(a.dept || "ـ").localeCompare(String(b.dept || "ـ"), "ar")
+          || String(a.name || "").localeCompare(String(b.name || ""), "ar"));
+        return { records };
       },
       async () => ({ records: [] }),
       { emptyOnError: () => ({ records: [] }) }
