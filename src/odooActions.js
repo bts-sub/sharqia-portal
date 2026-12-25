@@ -1224,7 +1224,13 @@ export async function warmFlowMap() {
   if (flowFetching) return ODOO_FLOW;
   flowFetching = true;
   try {
-    const map = await odoo.execKw("sharqia.portal.request", "sharqia_flow_map", [[]]);
+    // ⚠️ بلا وسائطَ البتّة: الدالّةُ `@api.model` في أودو، فـ`[[]]` تمرّ
+    //    قائمةً فارغةً وسيطًا أوّلَ فيردّ أودو «takes 1 positional argument
+    //    but 2 were given». وكان الخطأُ يُبتلَع إلى «نسخة الطوارئ» بتحذيرٍ
+    //    في السجلّ وحدَه — فالمسارُ يُقرأ من الحزمة لا من أودو، وهو عينُ ما
+    //    كُتبت هذه الدالّةُ لمنعه. نائمٌ في main منذ ٣.١٩٠.٠، وظهر أوّلَ
+    //    نشرٍ بعده (٢٥ ديسمبر ٢٠٢٦).
+    const map = await odoo.execKw("sharqia.portal.request", "sharqia_flow_map", []);
     if (!map || !map.categories || !Object.keys(map.categories).length)
       throw new Error("خريطةُ المسار من أودو فارغة");
     ODOO_FLOW = { at: Date.now(), ...map };
@@ -1827,7 +1833,8 @@ async function verifyFace(empId, params, ctx) {
 
     // ⚠️ الغلافُ العامّ لا الدالّةُ الخاصّة: أودو يمنع نداءَ ما يبدأ بشرطةٍ
     //    سفليةٍ عن بُعد، فنداؤها يُردّ بخطأٍ لا يفهمه صاحبُ الجهاز.
-    const conf = await odoo.execKw("hr.employee", "sharqia_face_conf", [[]]);
+    //    وبلا وسائطَ البتّة: `@api.model` — انظر `warmFlowMap` أعلاه.
+    const conf = await odoo.execKw("hr.employee", "sharqia_face_conf", []);
     // الميزةُ مطفأةٌ، أو الموظفُ ليس من أهل «الحضور الذكي» → لا تحقُّقَ ولا وسم
     if (!conf?.enabled || !emp.sharqia_smart_att) return none;
 
