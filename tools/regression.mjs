@@ -971,6 +971,9 @@ check('team-attendance', 'حضورُ الفريق بالساعة في شاشة �
     has(ACTIONS, 'leaveKind[k] = l.holiday_status_id?.[1]')],
   ['والقائمةُ مرتَّبةٌ بالقسم ثمّ بالاسم',
     has(ACTIONS, 'String(a.dept || "ـ").localeCompare')],
+  ['والرقمُ الوظيفيُّ يُقرأ فلا تُعرَض «#» فارغة',
+    has(ACTIONS, '[...EMP_FIELDS, "registration_number", "barcode"]')
+    && has(ACTIONS, 'await availableFields("hr.employee", wanted)')],
   ['والموارد البشرية ترى المنشأةَ كلَّها',
     has(ACTIONS, 'const TEAM_IS_EVERYONE = ["hr", "hrm", "admin"]')],
   ['والفريقُ يُقرأ في الإقلاع لكلِّ دور',
