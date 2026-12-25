@@ -900,7 +900,7 @@ check('approve-once', 'الاعتماد: ضغطةٌ واحدةٌ تصل أودو
 ]);
 
 check('hrm-reach', 'مديرُ الموارد البشرية: فريقُه المنشأة، ومرحلتُه تُقبل منه', [
-  ['فريقُه المنشأةُ كلُّها', has(ACTIONS, 'const TEAM_IS_EVERYONE = ["hrm", "admin"]')
+  ['فريقُه المنشأةُ كلُّها', has(ACTIONS, '"hrm", "admin"]')
     && has(ACTIONS, 'if (TEAM_IS_EVERYONE.includes(String(role || ""))) return base;')],
   ['ووارِدُه كوارِدِ الموارد البشرية',
     has(ACTIONS, '["hr", "hrm", "finance", "it", "admin"].includes(role)')],
@@ -956,6 +956,41 @@ check('manager-is-one-definition', 'المديرُ تعريفٌ واحد: شاش
   ['وبطاقةُ «فريقي» تظهر لكلِّ مستخدم',
     has(BUNDLE, '((i!=="")?[["فريقي"')
     && !has(BUNDLE, '((i==="manager"||i==="hr")?[["فريقي"')],
+]);
+
+check('team-attendance', 'حضورُ الفريق بالساعة في شاشة المدير', [
+  ['الخادمُ يردّ ساعةَ الحضور والانصراف',
+    has(ACTIONS, 'checkIn: inAt[r.id] || ""')
+    && has(ACTIONS, 'checkOut: outAt[r.id] || ""')],
+  ['وبتوقيت الرياض لا بتوقيت غرينتش',
+    has(ACTIONS, 'const odooDtToRiyadhTime = (v)')
+    && has(ACTIONS, 'const hhmm = (v) => (v ? odooDtToRiyadhTime(v) : "");')],
+  ['وأوّلُ بصمةٍ حضورُه وآخرُ انصرافٍ انصرافُه',
+    has(ACTIONS, 'order: "check_in asc"')],
+  ['ونوعُ الإجازة لا كلمةُ «في إجازة» وحدَها',
+    has(ACTIONS, 'leaveKind[k] = l.holiday_status_id?.[1]')],
+  ['والقائمةُ مرتَّبةٌ بالقسم ثمّ بالاسم',
+    has(ACTIONS, 'String(a.dept || "ـ").localeCompare')],
+  ['والموارد البشرية ترى المنشأةَ كلَّها',
+    has(ACTIONS, 'const TEAM_IS_EVERYONE = ["hr", "hrm", "admin"]')],
+  ['والفريقُ يُقرأ في الإقلاع لكلِّ دور',
+    !has(HOME, 'role === "employee" ? EMPTY')],
+  ['والشاشةُ تعرض الساعةَ مكانَ «الوردية» الفارغة',
+    has(BUNDLE, 'p.checkIn?`حضر ${p.checkIn}`:"لم يبصم بعد"')
+    && !has(BUNDLE, 'children:["الوردية: ",p.shift')],
+]);
+
+check('manager-asks-for-himself', 'المديرُ يطلب لنفسه — ولا يرفع لفريقه كلَّ شيء', [
+  ['قائمةٌ مغلقةٌ لما يُرفع نيابةً',
+    has(ACTIONS, 'const MANAGER_ONBEHALF_DEFAULT = [')],
+  ['وتُقرأ من إعدادات أودو فتُبدَّل بلا نشر',
+    has(ACTIONS, '"sharqia_portal.manager_onbehalf_services"')],
+  ['وما ليس فيها يُردّ باسمه', has(ACTIONS, 'يطلبها الموظفُ لنفسه')],
+  ['ونيابتُه على فريقه هو بالتعريف الواحد',
+    has(ACTIONS, 'if (!(await isLineManagerOf(me, want)))')
+    && !has(ACTIONS, '[["id", "=", want], ["parent_id", "=", me]]')],
+  ['والموارد البشرية ومديرُها يرفعان عن الجميع',
+    has(ACTIONS, 'if (["hr", "hrm", "admin"].includes(role)) {')],
 ]);
 
 // ── التقرير ───────────────────────────────────────────────────────────

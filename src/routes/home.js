@@ -95,9 +95,11 @@ async function buildHome(user, flags) {
       part("announcements", EMPTY, async () => (await act("announcement.list")).data),
       part("custody", EMPTY, async () => (await act("custody.list")).data),
       part("leaves", EMPTY, async () => (await act("leave.list", { onlyApproved: false })).data),
-      // الفريقُ لمن له فريق. والموظفُ العاديُّ لا مرؤوسين له، فالقراءةُ عنه لغو.
-      role === "employee" ? EMPTY
-        : part("team", EMPTY, async () => (await act("team.list")).data),
+      // ⚠️ والفريقُ يُقرأ لكلِّ دور: كثيرٌ ممّن يُدير قسمًا حسابُه بدور
+      //   «موظف»، وكان الإقلاعُ يتخطّى قراءةَ فريقه فتخرج الشاشةُ فارغةً
+      //   وفيها رجالُه. والنطاقُ هو الحارس (teamDomain): من لا فريقَ له
+      //   يرجع له فارغًا بقراءةٍ واحدةٍ رخيصة.
+      part("team", EMPTY, async () => (await act("team.list")).data),
       part("attendanceLog", EMPTY, async () => (await act("attendance.log")).data),
       ["hr", "hrm", "admin"].includes(role)
         ? part("attendanceMonitor", EMPTY, async () => (await act("attendance.monitor")).data)
