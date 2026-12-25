@@ -756,17 +756,50 @@ const STAGE_DEPT_WORDS = {
 //
 // ⚠️ وتعذُّرُ القراءة يُعيد قائمةً فارغةً لا يرمي: شاشةُ الفريق تُعرَض
 //    منقوصةً ولا تسقط.
-export async function managedDepartmentIds(empId) {
+// ⚠️ وقراءةٌ واحدةٌ تخدم الثلاثة: أقسامُ المدير تُطلب في كلِّ فتحةِ شاشةٍ
+//    رئيسيّة — من «فريقي»، ومن وارِد الطلبات، ومن فحص مراحل الأقسام. وكانت
+//    ثلاثَ رحلاتٍ إلى أودو على السحابة لجوابٍ واحدٍ لا يتغيّر في الشهر.
+//    فتُخبَّأ دقيقةً، والشاشةُ تفتح أسرع.
+const deptCache = new Map();
+
+async function managedDepartments(empId) {
   const id = Number(empId) || 0;
   if (!id) return [];
+  const hit = deptCache.get(id);
+  if (hit && Date.now() - hit.at < 60 * 1000) return hit.rows;
   try {
-    const rows = await odoo.searchRead("hr.department",
-      [["manager_id", "=", id]], ["id"], { limit: 80 });
-    return (rows || []).map((d) => d.id).filter(Boolean);
+    const rows = (await odoo.searchRead("hr.department",
+      [["manager_id", "=", id]], ["id", "name"], { limit: 80 })) || [];
+    deptCache.set(id, { at: Date.now(), rows });
+    return rows;
   } catch (e) {
     console.warn("⚠️ تعذّرت قراءةُ أقسام المدير:", e.message);
     return [];
   }
+}
+
+export async function managedDepartmentIds(empId) {
+  return (await managedDepartments(empId)).map((d) => d.id).filter(Boolean);
+}
+
+/** نطاقُ طلبات من تحت إدارتِه — مرؤوسوه وأقسامُه معًا.
+ *
+ * ⚠️ ولكلِّ مستخدمٍ لا لحاملِ دور «مدير» وحدَه: كثيرٌ ممّن يُدير قسمًا
+ *    حسابُه بدور «موظف»، فكان لا يرى طلبات من تحته ولا يعتمدها — وشاشةُ
+ *    «فريقي» تعرضهم له. فالإدارةُ تُقرأ من أودو (المدير المباشر وإدارةُ
+ *    القسم) لا من حقلِ الدور.
+ *
+ * ⚠️ ولا اعتمادَ ذاتيّ: صاحبُ الطلب يُستثنى من وارِدِه مديرًا.
+ */
+export async function teamRequestDomain(empId) {
+  const id = Number(empId) || 0;
+  if (!id) return null;
+  const deptIds = await managedDepartmentIds(id);
+  return deptIds.length
+    ? ["&", ["employee_id", "!=", id],
+      "|", ["employee_id.parent_id", "=", id],
+      ["employee_id.department_id", "in", deptIds]]
+    : [["employee_id.parent_id", "=", id], ["employee_id", "!=", id]];
 }
 
 /** نطاقُ «فريقي» على hr.employee — يستثني صاحبَه وحساباتِ النظام.
@@ -823,8 +856,7 @@ export async function ownedStagesByDepartment(empId) {
   const id = Number(empId) || 0;
   if (!id) return out;
   try {
-    const deps = await odoo.searchRead("hr.department",
-      [["manager_id", "=", id]], ["name"]);
+    const deps = await managedDepartments(id);
     for (const d of deps) {
       const n = String(d.name || "").toLowerCase();
       for (const [stage, words] of Object.entries(STAGE_DEPT_WORDS))
@@ -1507,15 +1539,24 @@ export async function isLineManagerOf(actorEmpId, empId) {
   try {
     let node = target;
     const seen = new Set([target]);
+    let dept = 0;
     for (let hop = 0; hop < 12; hop++) {
       const [e] = await odoo.searchRead("hr.employee", [["id", "=", node]],
-        ["parent_id"], { limit: 1 });
+        ["parent_id", "department_id"], { limit: 1 });
+      if (hop === 0) dept = e?.department_id?.[0] || 0;
       const boss = e?.parent_id?.[0];
-      if (!boss || seen.has(boss)) return false;
+      if (!boss || seen.has(boss)) break;
       if (boss === actor) return true;
       seen.add(boss);
       node = boss;
     }
+    // ⚠️ ومديرُ القسم مديرٌ لمن فيه وإن لم يكن أباه في شجرة الإدارة:
+    //    شاشةُ «فريقي» ووارِدُ الطلبات يعرضان له موظفي قسمه، فلو وقف
+    //    الاعتمادُ على سلسلة `parent_id` وحدَها لرأى الطلبَ على مكتبه
+    //    ولا زرَّ له — وهو من يُسأل عن الرجل. فالتعريفُ واحدٌ في
+    //    الشاشة والوارد والاعتماد (hr.department.manager_id)،
+    //    ومطابقٌ لما في الأدون (_actor_is_line_manager).
+    if (dept && (await managedDepartmentIds(actor)).includes(dept)) return true;
     return false;
   } catch (e) {
     // تعذّرت القراءة: لا يُفتح الاعتماد بناءً على مجهول
@@ -2034,6 +2075,12 @@ const PHONE_KEY = /هاتف|تواصل|اتصال|phone|contact|tel\b/i;
 const EMAIL_KEY = /بريد|ايميل|إيميل|e-?mail/i;
 const SA_MOBILE = /^05\d{8}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/;
+// ⚠️ اسمُ البنك اسمٌ لا رقم: الخانةُ تحت الآيبان مباشرةً، فيُلصَق فيها
+//    رقمُ الحساب سهوًا. وأودو ينشئ عندها سجلَّ بنكٍ اسمُه «124567890»
+//    (`_apply_bank_update` → `res.bank.create`) يبقى في قائمة البنوك
+//    للأبد، ويُختار لغير صاحبه. فيُردّ هنا قبل أن يُخلق.
+const BANK_NAME_KEY = /اسم البنك|bankName|bank_name/i;
+const HAS_LETTER = /[A-Za-z\u0621-\u064A]/;
 
 function walkDetails(node, label, visit, depth = 0) {
   if (depth > 4 || node == null) return;
@@ -2103,6 +2150,14 @@ function assertContactShapes(params) {
       if (!EMAIL_RE.test(v)) bad.push(`البريد «${v}» غير صالح`);
       return;
     }
+    if (BANK_NAME_KEY.test(key)) {
+      if (!HAS_LETTER.test(v))
+        bad.push(`اسم البنك «${v}» أرقامٌ لا اسم — اكتب اسم البنك `
+          + `(مثل: الراجحي، الأهلي، الرياض)، ورقمُ الحساب في خانة الآيبان.`);
+      else if (/\d/.test(v))
+        bad.push(`اسم البنك «${v}» فيه أرقام — اكتب الاسم وحدَه.`);
+      return;
+    }
     const isMobile = MOBILE_KEY.test(key);
     if (!isMobile && !PHONE_KEY.test(key)) return;
     const d = v.replace(/[^0-9]/g, "");
@@ -2129,24 +2184,13 @@ function assertContactShapes(params) {
 // هنا على من له توقيعٌ مسجَّل: من لم يُسجّله بعد لا يُحجَب عن إجازته، بل
 // يُدَلّ على موضع تسجيله.
 // ---------------------------------------------------------------------------
-async function assertLeaveSigned(params, ctx) {
-  if (String(params?.category || "") !== "leave") return;
-  // ⚠️ التوقيعُ صار الاسمَ لا صورةً مرسومة: الشاشةُ ترسل `signedName`.
-  //    و`signature` يبقى مقبولًا من نسخةٍ قديمةٍ على جهازٍ لم يُحدَّث بعد —
-  //    فلا يُحبَس موظّفٌ عن إجازته لأنّ تطبيقَه لم يُعِد التحميل بعد.
-  if (params?.extra?.signedName || params?.signedName
-    || params?.extra?.signature || params?.signature) return;
-  const login = ctx?.user?.login;
-  if (!login) return;
-  try {
-    const [pu] = await odoo.searchRead("sharqia.portal.user",
-      [["login", "=", login]], ["signature"], { limit: 1 });
-    if (pu && pu.signature)
-      throw new Error("أشّر على إقرار التوقيع — نموذجُ الإجازة يصدر بتوقيعك.");
-  } catch (e) {
-    if (/أشّر/.test(e.message)) throw e;
-    console.warn("⚠️ تعذّر فحصُ توقيع الإجازة:", e.message);
-  }
+// ⚠️ ولم يبقَ منه شيءٌ يُفحَص (٢٥ ديسمبر ٢٠٢٦): أُلغي التوقيعُ المرسوم،
+//    والاسمُ الكاملُ هو التوقيع — والأدونُ يختمه في `emp_signed_by` لحظةَ
+//    رفع الطلب (`_stamp_requester_signature`)، ونموذجُ الإجازة يطبعه من
+//    هناك. فالدالّةُ باقيةٌ بلا منعٍ كي لا يُنسى موضعُها إن عاد شرطٌ،
+//    وتُستدعى كما كانت.
+async function assertLeaveSigned() {
+  return;
 }
 
 // ---------------------------------------------------------------------------
@@ -2686,7 +2730,9 @@ const actions = {
         ["تاريخ الميلاد", has(emp.birthday)],
         ["الحالة الاجتماعية", has(emp.marital)],
         ["الحساب البنكي (الآيبان)", !!emp.primary_bank_account_id],
-        ["التوقيع المعتمد", !!pu?.has_signature],
+        // ⚠️ و«التوقيع المعتمد» خرج من الشرط (٢٥ ديسمبر ٢٠٢٦): ألغاه صاحبُ
+        //   النظام، والاسمُ الكاملُ هو التوقيع. وكان يحبس ملفًّا مكتملًا
+        //   ٨١٪ عن تقديم أيِّ طلب — بصورةٍ لم تعد تُطبع ولا تُطلب.
       ]),
       section("custody", "العهد", custody.length
         ? custody.map((c) => [
@@ -3922,26 +3968,11 @@ const actions = {
           ["companion_line_ids.state", "=", "accepted"],
           ["companion_line_ids.mgr_state", "=", "pending"]] : null;
       let roleDomain = null;
-      if (role === "manager" && empId) {
-        // ⚠️ ولا شرطَ حالةٍ هنا: المدير يتابع طلبات فريقه إلى نهايتها. كان
-        // المغلقُ يُستبعَد، فيختفي الطلب من «طلبات موظفيي» في اللحظة التي
-        // يعتمده فيها ولا يجده في «منجزة» — كأنّ موافقته أضاعته. والتصفية
-        // بعضويّة المسار تأتي بعد القراءة.
-        // ⚠️ وفريقُه أقسامُه معه لا مرؤوسوه المباشرون وحدَهم: شاشةُ
-        //   «فريق القسم» تعرض الاثنين، فلو اقتصر الواردُ على المباشرين
-        //   لرأى المديرُ موظفًا في فريقه ولم يرَ طلبَه — ولا يفهم لماذا.
-        const myDepts = await managedDepartmentIds(empId);
-        roleDomain = myDepts.length
-          ? ["&", ["employee_id", "!=", empId],       // لا اعتماد ذاتي
-            "|", ["employee_id.parent_id", "=", empId],
-            ["employee_id.department_id", "in", myDepts]]
-          : [["employee_id.parent_id", "=", empId],
-            ["employee_id", "!=", empId]];            // لا اعتماد ذاتي
-        // ⚠️ و«hrm» في القائمة أدناه لا هنا: كان دورُ مدير الموارد البشرية
-        //   ساقطًا من فرعَي الدور كليهما، فلا يصله إلّا ما هو في وارد الموظف
-        //   العاديّ — صندوقٌ شبه فارغ لمن تأتيه مرحلةُ «الموارد البشرية» عن
-        //   كلّ موظفٍ في المنشأة ومرحلتُه هو «مدير الموارد البشرية».
-      } else if (["hr", "hrm", "finance", "it", "admin"].includes(role)) {
+      // ⚠️ و«hrm» مع حَمَلةِ الأدوار: كان دورُ مدير الموارد البشرية ساقطًا
+      //   من فرعَي الدور كليهما، فلا يصله إلّا ما هو في وارد الموظف
+      //   العاديّ — صندوقٌ شبه فارغ لمن تأتيه مرحلةُ «الموارد البشرية» عن
+      //   كلّ موظفٍ في المنشأة ومرحلتُه هو «مدير الموارد البشرية».
+      if (["hr", "hrm", "finance", "it", "admin"].includes(role)) {
         roleDomain = [["state", "not in", CLOSED_STATES],
           ["state", "!=", "employee"]];
         // ⚠️ والبلاغاتُ السريّةُ تُستثنى من وارِد حَمَلةِ الأدوار كلِّهم
@@ -3949,6 +3980,15 @@ const actions = {
         if (!(await isConfidentialReader(ctx?.user)))
           roleDomain.push(["confidential", "=", false]);
       }
+      // ⚠️ ومن تحت إدارتِه يراه كلُّ مستخدمٍ لا حاملُ دور «مدير» وحدَه:
+      //   كثيرٌ ممّن يُدير قسمًا حسابُه بدور «موظف»، فكانت شاشةُ «فريقي»
+      //   تعرض له موظفيه ووارِدُه لا يعرفهم — فيرى الرجلَ ولا يرى طلبَه.
+      //   والإدارةُ تُقرأ من أودو لا من حقل الدور.
+      //
+      // ⚠️ ولا شرطَ حالةٍ عليه: المديرُ يتابع طلبات فريقه إلى نهايتها. كان
+      //   المغلقُ يُستبعَد، فيختفي الطلب من «طلبات موظفيي» في اللحظة التي
+      //   يعتمده فيها ولا يجده في «منجزة» — كأنّ موافقته أضاعته.
+      const teamDom = empId ? await teamRequestDomain(empId) : null;
       // ⚠️ ومديرُ القسم صاحبِ المرحلة يراها في صندوقه ولو لم يحمل دورَها:
       // مديرُ قسم التقنية تُعتمد عنده مراحل التقنية، ومديرُ المالية مراحلُها.
       // وكان المرشِّح بعد القراءة يسمح بها والنطاقُ لا يجلبها أصلًا — فلا
@@ -3956,7 +3996,7 @@ const actions = {
       const deptOwned = [...(await ownedStagesByDepartment(empId))];
       const deptDomain = deptOwned.length
         ? [["state", "in", deptOwned]] : null;
-      domain = orDomains(ownAck, asCompanion, asCompanionMgr, deptDomain, roleDomain)
+      domain = orDomains(ownAck, asCompanion, asCompanionMgr, deptDomain, teamDom, roleDomain)
         || [["id", "=", 0]];
     } else {
       // «طلباتي» تضمّ المهمّات التي رُشِّح فيها مرافقًا: اسمه فيها وغيابُه

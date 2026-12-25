@@ -13,7 +13,7 @@ import { Router } from "express";
 import { requireAuth } from "../middleware/auth.js";
 import * as wf from "../lib/workflow.js";
 import { dropUser } from "../lib/homeCache.js";
-import { runAction, flowFor, producesLetter, managerStageIsVacant, stageRoleIsVacant, ownsStageByDepartment, isLineManagerOf, approveCategoriesFor, SIGN_ON_EMPLOYEE_STAGE } from "../odooActions.js";
+import { runAction, managerStageIsVacant, stageRoleIsVacant, ownsStageByDepartment, isLineManagerOf, approveCategoriesFor } from "../odooActions.js";
 
 // أسماءُ أبواب الطلبات — بالرموز نفسها التي في أودو، لتخرج الرسالةُ بما
 // يقرؤه المعتمِد لا برمزٍ داخليّ.
@@ -183,7 +183,17 @@ async function assertCanAct(user, id, verb = "الاعتماد", expectStage = n
     throw forbidden("هذه المرحلة إقرارٌ شخصي لصاحب الطلب وحده");
   }
 
-  if (!APPROVER_ROLES.includes(user.role)) throw forbidden(`لا تملك صلاحية ${verb}`);
+  // ⚠️ ومن يُدير الرجلَ فعلًا يعتمد مرحلةَ مديره مهما كان دورُه المسجَّل:
+  //    كثيرٌ ممّن يُدير قسمًا أو فريقًا حسابُه بدور «موظف»، فشاشةُ «فريقي»
+  //    ووارِدُه يعرضان له طلبات من تحته — ثمّ يُردّ عند الزرّ بـ«لا تملك
+  //    صلاحية الاعتماد»، فيقف الطلبُ على مكتبٍ لا زرَّ فيه. والأدونُ يقبله
+  //    أصلًا (`_actor_is_line_manager` يقرأ سلسلةَ الإدارة وإدارةَ القسم لا
+  //    الدور)، فكان الخادمُ وحدَه يردّه.
+  const isApprover = APPROVER_ROLES.includes(user.role);
+  const standInManager = stage === "manager" && !isApprover
+    && String(rec.empId) !== "E" + user.odooEmployeeId
+    && await isLineManagerOf(user.odooEmployeeId, rec.empId);
+  if (!isApprover && !standInManager) throw forbidden(`لا تملك صلاحية ${verb}`);
   // ⚠️ والبابُ من نطاقه لا من دوره: الدورُ يعطيه المرحلة، والنطاقُ يعطيه
   //   البابَ. فثلاثةٌ يحملون «موارد بشرية» يعتمد كلُّ واحدٍ منهم كلَّ شيء ما
   //   لم تُقسَّم الأبوابُ بينهم. وفارغٌ = بلا قصر، وهو الأصل.
@@ -197,6 +207,8 @@ async function assertCanAct(user, id, verb = "الاعتماد", expectStage = n
   // بلا مراجعة من يملكها. فصار يخضع لقواعد الموارد البشرية نفسها: مرحلته
   // أو مرحلةٌ لا صاحب لها.
   if (stage === "manager") {
+    // مديرُه فعلًا — سلسلةُ الإدارة أو إدارةُ قسمه — مهما كان دورُه المسجَّل
+    if (standInManager) return rec;
     if (user.role === "manager") {
       if (String(rec.empId) === "E" + user.odooEmployeeId) throw forbidden("لا يمكنك اعتماد طلبك بنفسك");
       // ⚠️ ومديرًا لهذا الموظف بعينه لا لأيّ موظف: كان دورُ «مدير» وحده
@@ -276,34 +288,21 @@ router.get("/requests/:id", async (req, res, next) => {
 });
 
 // ---------------------------------------------------------------------------
-// «الاعتماد يوقّع»: طلبُ خطابٍ أو شهادةٍ يصدر مستندًا رسميًّا باسم المعتمِد،
-// والأدون يطبع توقيعه المحفوظ لحظةَ إصدار المستند. فالاعتماد بلا توقيع محفوظ
-// يُخرج ورقةً بسطر توقيع فارغ لا تنفع الموظف — ومن ثمّ يُمنع.
+// الاسمُ هو التوقيع
+//
+// ⚠️ كان هنا حارسان يمنعان الاعتماد بلا صورة توقيعٍ محفوظة: واحدٌ لما يُصدر
+//    خطابًا رسميًّا، وآخرُ لإقرار العامل على مخالصته. وقرّر صاحبُ النظام
+//    (٢٥ ديسمبر ٢٠٢٦) إلغاءَ التوقيع المرسوم كلِّه: **اسمُ الموظف الكاملُ
+//    هو توقيعُه** في كلِّ ما يُعتمد، وفي الخطابات كذلك.
+//
+// ⚠️ ولا شيءَ يضيع من السجلّ: الأدونُ يختم في خانة كلِّ مرحلةٍ اسمَ من
+//    اعتمدها وتاريخَه ودخولَه (`_stamp_stage_signature`) منذ البداية،
+//    والصورةُ وحدَها كانت تُضاف إليها. والمستنداتُ تطبع الاسمَ أصلًا
+//    (`*_signed_by` في قوالب التقارير)، فلا تخرج ورقةٌ بخانةٍ فارغة.
+//
+// ⚠️ والصورُ المحفوظةُ لمن رسمها قبل اليوم تبقى كما هي ولا تُمحى — تُطبع
+//    فوق الاسم إن وُجدت. فالإلغاءُ للإلزام لا للبيانات.
 // ---------------------------------------------------------------------------
-async function assertSignedIfLetter(user, data) {
-  if (!producesLetter(data)) return;
-  const { data: sig } = await runAction("me.signature.read", {}, { user });
-  if (!sig?.hasSignature)
-    throw badRequest("هذا الطلب يُصدر خطابًا رسميًّا فلا يُعتمد بلا توقيع. "
-      + "ارسم توقيعك أو ارفع صورته من شاشة الاعتماد، ثم أعد المحاولة.");
-}
-
-// ---------------------------------------------------------------------------
-// المخالصة يوقّعها العامل بيده. وضغطةُ زرٍّ في تطبيق ليست توقيعًا: المخالصة
-// إبراءُ ذمّة، وما يُحتجّ به عند الخلاف هو الخطّ لا سجلّ نقرة. فمرحلةُ العامل
-// فيها لا تمرّ إلا بتوقيع محفوظ باسمه.
-// ---------------------------------------------------------------------------
-async function assertSignedIfSettlement(user, data) {
-  if (!data) return;
-  const flow = flowFor(data.category, data.service);
-  const stage = data.state === "submitted" ? flow[0] : data.state;
-  if (stage !== "employee") return;
-  if (!SIGN_ON_EMPLOYEE_STAGE.has(String(data.service || "").trim())) return;
-  const { data: sig } = await runAction("me.signature.read", {}, { user });
-  if (!sig?.hasSignature)
-    throw badRequest("المخالصة إبراءُ ذمّة فلا تُقَرّ بلا توقيعك. "
-      + "ارسم توقيعك أو ارفع صورته، ثم أعد المحاولة.");
-}
 
 
 // ---------------------------------------------------------------------------
@@ -352,12 +351,17 @@ async function approveOnce(req) {
   // والحالة، وثلاثتها في سجلّ المرحلة أصلًا.
   const rec = await assertCanAct(req.user, req.params.id, "الاعتماد",
     req.body?.expectStage);
-  // التوقيع يُحفظ قبل الاعتماد لا بعده: الخطاب يُولَّد داخل الاعتماد نفسه،
-  // فتوقيعٌ يُحفظ بعده يأتي متأخرًا عن المستند الذي صدر بلا توقيع.
-  if (req.body?.signature)
-    await runAction("me.signature", { image: req.body.signature }, { user: req.user });
-  await assertSignedIfLetter(req.user, rec);
-  await assertSignedIfSettlement(req.user, rec);
+  // ⚠️ وصورةُ التوقيع تُقبَل ولا تُطلَب: من أرسلها من جهازٍ لم يُحدَّث بعد
+  //    تُحفظ له كما كانت، ومن لم يُرسلها يمضي اعتمادُه — الاسمُ هو التوقيع.
+  //    وتُحفظ قبل الاعتماد لا بعده: الخطاب يُولَّد داخل الاعتماد نفسه.
+  if (req.body?.signature) {
+    try {
+      await runAction("me.signature", { image: req.body.signature }, { user: req.user });
+    } catch (e) {
+      // توقيعٌ لم يُحفظ لا يوقف اعتمادًا: صار زينةً لا شرطًا
+      console.warn("⚠️ تعذّر حفظُ صورة التوقيع:", e?.message || e);
+    }
+  }
   // الموقعُ يمرّ كما أرسله الجهاز: الفحصُ في odooActions على الخادم.
   // و«before» حالُ الطلب قبل النداء — به يُعرف أتمَّ الاعتمادُ أم لا متى
   // سقط ردُّ أودو في الطريق (requestMovedFrom في odooActions).

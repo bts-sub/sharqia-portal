@@ -315,7 +315,13 @@ check('eos-qiwa', 'المدّةُ بطريقة قوى: يومُ النهاية �
 check('fresh-after-submit', 'الطلبُ يظهر في «طلباتي» فور رفعه', [
   ['ملفُّ التحديث موجودٌ ومحقون',
     !!read('public/sq-fresh.js') && has(SERVER, '/sq-fresh.js?v=')],
-  ['ويُحقَن في سلسلة الصفحة', has(SERVER, 'const indexHtml = withFresh(')],
+  // ⚠️ وموضعُه في السلسلة لا صدرُها: كان المنتظَر `const indexHtml =
+  //    withFresh(` حرفًا بحرف، فكلُّ حاقنٍ جديدٍ يُضاف فوقه يُسقط العقد.
+  //    وأسقطه `withPw` فعلًا، والحارسُ يُخرج exit 1 داخل بناء الصورة —
+  //    فتوقّف بناءُ البوابة عند ٣.١٨٨.٠ عشرَ نسخ. فيُفحَص الانتماءُ إلى
+  //    السلسلة لا ترتيبُه فيها.
+  ['ويُحقَن في سلسلة الصفحة',
+    /const indexHtml = [^;]*withFresh\(/s.test(SERVER)],
   ['ويُسقط مخزونَ الإقلاع بعد كتابةٍ ناجحة',
     has(read('public/sq-fresh.js') || '', 'if (!res || !res.ok) return;')
     && has(read('public/sq-fresh.js') || '', 'dropBoot()')],
@@ -769,8 +775,13 @@ check('confidential', 'البلاغُ السريُّ إلى مُستقبِلٍ �
 
 check('iban', 'الآيبانُ لا يمرّ على المدير المباشر — ومكتوبٌ أنّه كذلك', [
   ['السطرُ الصريحُ في الشاشة', has(BUNDLE, 'ولا يمرّ على المدير المباشر')],
+  // ⚠️ والمعنى يُفحَص لا نصُّ المسار: كان المنتظَر `["hr","done"]` حرفًا
+  //    بحرف، ثمّ أُضيفت مرحلةُ «مدير الموارد البشرية» فصار `["hr","hrm",
+  //    "done"]` — فسقط العقدُ وهو سليم. والمقصودُ أن يخلوَ المسارُ من
+  //    «المدير المباشر»، وهذا ما يُفحَص.
   ['ومسارُ البيانات الشخصية بلا مدير',
-    has(BUNDLE, 'personal:{flow:["hr","done"]')],
+    has(BUNDLE, 'personal:{flow:["hr"')
+    && !/personal:\{flow:\[[^\]]*"manager"/.test(BUNDLE)],
 ]);
 
 // ⚠️ العهدةُ على أصلٍ بعينه لا على اسمٍ مكتوب. كانت «عهدة جديدة» تُرسَل
@@ -847,7 +858,8 @@ check('team-definition', 'فريقُ المدير: مرؤوسوه وأقسامُ
   ['وشاشةُ الفريق تقرؤه منها لا بنطاقٍ خاصٍّ بها',
     has(ACTIONS, 'await teamDomain(empId, ctx?.user?.role), TEAM_FIELDS')],
   ['ووارِدُ المدير يقرؤه كذلك فلا يرى موظفًا ولا يرى طلبَه',
-    has(ACTIONS, '["employee_id.department_id", "in", myDepts]')],
+    has(ACTIONS, '["employee_id.department_id", "in", deptIds]')
+    && has(ACTIONS, 'const teamDom = empId ? await teamRequestDomain(empId) : null;')],
   ['ولا يُقرأ parent_id وحدَه في شاشة الفريق',
     !has(ACTIONS, '[["parent_id", "=", empId]], TEAM_FIELDS')],
   ['والمديرُ ليس في فريق نفسِه', has(ACTIONS, '[["id", "!=", empId], ["sharqia_hide_in_lists", "=", false]]')],
@@ -901,6 +913,49 @@ check('hrm-reach', 'مديرُ الموارد البشرية: فريقُه ال�
     has(ACTIONS, 'export async function teamDomain(empId, role = "")')],
   ['وموظّفُ الموارد لا ينوب عن المدير — الحدُّ القديم باقٍ',
     has(REQS, 'throw forbidden("هذا الطلب بانتظار المدير المباشر")')],
+]);
+
+check('name-is-the-signature', 'الاسمُ هو التوقيع — لا صورةَ تُطلَب', [
+  ['لا حارسَ توقيعٍ على الخطابات', !has(REQS, 'assertSignedIfLetter')],
+  ['ولا على إقرار المخالصة', !has(REQS, 'assertSignedIfSettlement')],
+  ['ولا على نموذج الإجازة',
+    !has(ACTIONS, 'أشّر على إقرار التوقيع')],
+  ['و«التوقيع المعتمد» خرج من شرط اكتمال الملفّ',
+    !has(ACTIONS, '["التوقيع المعتمد", !!pu?.has_signature]')],
+  ['وصورةٌ وصلت من جهازٍ قديم تُحفظ ولا تُفشل اعتمادًا',
+    has(REQS, 'تعذّر حفظُ صورة التوقيع')],
+  ['والاسمُ يُختم في الأدون كما كان',
+    has(ACTIONS, 'portal_actor_login: ctx?.user?.login')],
+]);
+
+check('bank-name-is-a-name', 'اسمُ البنك اسمٌ لا رقم', [
+  ['الخانةُ تُعرَف بمفاتيحها الثلاثة',
+    has(ACTIONS, 'const BANK_NAME_KEY = /اسم البنك|bankName|bank_name/i')],
+  ['وما لا حرفَ فيه يُردّ', has(ACTIONS, 'if (!HAS_LETTER.test(v))')],
+  ['وما خالطته أرقامٌ يُردّ', has(ACTIONS, 'else if (/\\d/.test(v))')],
+  ['والفحصُ في طريق إنشاء الطلب', has(ACTIONS, 'assertContactShapes(params)')],
+]);
+
+check('manager-is-one-definition', 'المديرُ تعريفٌ واحد: شاشةً ووارِدًا واعتمادًا', [
+  ['أقسامُ المدير تُقرأ مرّةً وتُخبَّأ',
+    has(ACTIONS, 'const deptCache = new Map()')
+    && has(ACTIONS, 'async function managedDepartments(')],
+  ['ووارِدُ الطلبات يضمّ من تحت إدارته لكلِّ مستخدم',
+    has(ACTIONS, 'export async function teamRequestDomain(')
+    && has(ACTIONS, 'const teamDom = empId ? await teamRequestDomain(empId) : null;')
+    && has(ACTIONS, 'deptDomain, teamDom, roleDomain')],
+  ['ولا يُقصَر على حاملِ دور «مدير»',
+    !has(ACTIONS, 'if (role === "manager" && empId) {')],
+  ['ومديرُ القسم مديرٌ في فحص السلسلة',
+    has(ACTIONS, '(await managedDepartmentIds(actor)).includes(dept)')],
+  ['ويعتمد مرحلتَه ولو كان دورُه «موظف»',
+    has(REQS, 'const standInManager = stage === "manager" && !isApprover')
+    && has(REQS, 'if (standInManager) return rec;')],
+  ['ولا يعتمد طلبَ نفسِه بهذا الباب',
+    has(REQS, '&& String(rec.empId) !== "E" + user.odooEmployeeId')],
+  ['وبطاقةُ «فريقي» تظهر لكلِّ مستخدم',
+    has(BUNDLE, '((i!=="")?[["فريقي"')
+    && !has(BUNDLE, '((i==="manager"||i==="hr")?[["فريقي"')],
 ]);
 
 // ── التقرير ───────────────────────────────────────────────────────────
