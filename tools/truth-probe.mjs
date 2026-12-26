@@ -81,7 +81,8 @@ async function attemptLogin() {
     if (!clicked) { await sleep(3000); continue; }
     for (let i = 0; i < 24; i++) {
       await sleep(1500);
-      if (await ev(() => !!localStorage.getItem('sq.boot.truth'))) return true;
+      if (await ev(() => Object.keys(localStorage)
+        .some(z => z.indexOf('sq.boot.truth.') === 0))) return true;
       // رجعت الشاشةُ إلى الدخول؟ (إعادةُ تحميلٍ) — أعِد الكَرّة.
       if (i > 8 && await ev(() => !!document.querySelector('input[type=password]'))) break;
     }
@@ -96,38 +97,57 @@ ok('[١] آخرُ إقلاعٍ ناجحٍ حُفظ على الجهاز', saved,
 if (!saved) { await browser.close(); process.exit(1); }
 
 const stamp = await ev(() => {
-  try { return JSON.parse(localStorage.getItem('sq.boot.truth') || '{}').at || 0; }
-  catch (e) { return 0; }
+  try {
+    const k = Object.keys(localStorage)
+      .find(z => z.indexOf('sq.boot.truth.') === 0);
+    return JSON.parse(localStorage.getItem(k) || '{}').at || 0;
+  } catch (e) { return 0; }
 });
 ok('[٢] ومعه تاريخُه', stamp > 0 && Date.now() - stamp < 10 * 60 * 1000);
 
 const sawReal = await ev(() => (document.body.innerText || '').length);
 
 // ══ إسقاطُ /api/home عمدًا ══════════════════════════════════════════════
+// ⚠️ و`/sw.js` يُمنع معه: الصفحةُ تُعيد تسجيلَ عامل الخدمة عند كلِّ تحميل.
 await page.setRequestInterception(true);
 page.on('request', req => {
-  if (/\/api\/home(\?|$)/.test(req.url())) req.abort('failed').catch(() => {});
-  else req.continue().catch(() => {});
+  const u = req.url();
+  if (/\/api\/home(\?|$)/.test(u) || /\/sw\.js(\?|$)/.test(u)) {
+    req.abort('failed').catch(() => {});
+  } else req.continue().catch(() => {});
 });
 
-// ⚠️ ويُنزَع عاملُ الخدمة أوّلًا: نداءاتُه لا تمرّ باعتراض المتصفّح، فكان
-//    يخدم `/api/home` من مخزونه فلا يقع العطلُ الذي نفحصه أصلًا. وهو
-//    طبقةٌ ثانيةٌ لها فحصُها، وهذا فحصُ الطبقة التي في الصفحة.
-await ev(async () => {
-  if (!('serviceWorker' in navigator)) return;
-  const rs = await navigator.serviceWorker.getRegistrations();
-  await Promise.all(rs.map(r => r.unregister()));
-  if (window.caches) {
-    const names = await caches.keys();
-    await Promise.all(names.map(n => caches.delete(n)));
-  }
-});
+// ⚠️ ويُنزَع عاملُ الخدمة قبلَ كلِّ تحميل: نداءاتُه لا تمرّ باعتراض
+//    المتصفّح، فكان يخدم `/api/home` من مخزونه فلا يقع العطلُ الذي
+//    نفحصه. والمتصفّحُ يخدم `/sw.js` من ذاكرته أحيانًا فيعود بعد نزعه.
+//    وهو طبقةٌ ثانيةٌ لها عقدُها، وهذا فحصُ الطبقة التي في الصفحة.
+async function killSW() {
+  await ev(async () => {
+    if ('serviceWorker' in navigator) {
+      const rs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(rs.map(r => r.unregister()));
+    }
+    if (window.caches) {
+      const names = await caches.keys();
+      await Promise.all(names.map(n => caches.delete(n)));
+    }
+  });
+  await sleep(1200);
+}
+await killSW();
 
 // ⚠️ وبإعادةِ تحميلٍ لا بـ`SQ_navFn({name:"refresh"})`: ذاك يُعيد الرسمَ
 //    من مخزون الجهاز ولا يُعيد نداءَ `/api/home` دائمًا — فلا يقع العطلُ
 //    الذي نفحصه أصلًا. والإقلاعُ من جديدٍ هو ما يفعله الموظفُ فعلًا.
 await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
 await sleep(12000);
+
+// ⚠️ والمحفوظُ يبقى بعد استعماله: كان مفتاحُه بلا اسمِ صاحبه فيمسحه
+//    `Sq9wipe` عند كلِّ دخول — فالسقوطُ مرّتين متتاليتين لا يجد في
+//    الثانية شيئًا. (رُصد في هذا الفحص نفسِه.)
+ok('[٣أ] والمحفوظُ يبقى لمرّةٍ ثانية',
+  await ev(() => Object.keys(localStorage)
+    .some(z => z.indexOf('sq.boot.truth.') === 0)));
 
 const bar = await ev(() => {
   const el = document.getElementById('sq-truth-bar');
@@ -151,7 +171,12 @@ ok('[٧] ولا تقول «لا توجد طلبات» كذبًا',
   !(await ev(() => /لا توجد طلبات|لا يوجد موظفون/.test(document.body.innerText || ''))));
 
 // ══ وبلا محفوظٍ: لا يُختلَق شيء ═════════════════════════════════════════
-await ev(() => { try { localStorage.removeItem('sq.boot.truth'); } catch (e) {} });
+await killSW();
+await ev(() => {
+  Object.keys(localStorage)
+    .filter(z => z.indexOf('sq.boot.truth.') === 0)
+    .forEach(z => localStorage.removeItem(z));
+});
 await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
 await sleep(12000);
 const bare = await ev(() => {

@@ -44,7 +44,32 @@
   window.SQ_TRUTH = true;
   if (typeof window.fetch !== "function") return;
 
-  var KEY = "sq.boot.truth";          // يمسحه sq-wipe مع إخوته
+  // ⚠️ المفتاحُ باسم صاحبه: `Sq9wipe(login)` يمسح كلَّ `sq.boot.*` إلّا
+  //    مخزونَ الداخل. وكان المفتاحُ `sq.boot.truth` بلا اسمٍ فيُمسَح عند
+  //    **كلِّ** دخول — فالشبكةُ الساقطةُ مرّتين متتاليتين لا تجد محفوظًا
+  //    في الثانية. (رُصد في الفحص: «بعد الإسقاط: محفوظٌ=false».)
+  //    و`sq-wipe.js` يستثني `sq.boot.truth.<login>` كما يستثني أخاه.
+  var PREFIX = "sq.boot.truth.";
+
+  function whoami() {
+    try {
+      var v = localStorage.getItem("sharqia_login") || "";
+      return String(v).replace(/^"|"$/g, "").trim() || "u";
+    } catch (e) { return "u"; }
+  }
+
+  function myKey() { return PREFIX + whoami(); }
+
+  /** مفتاحُ صاحب الجلسة، وإلّا الوحيدُ الموجود — ولا يُخلط اثنان. */
+  function findKey() {
+    var mine = myKey();
+    try {
+      if (localStorage.getItem(mine)) return mine;
+      var all = Object.keys(localStorage)
+        .filter(function (k) { return k.indexOf(PREFIX) === 0; });
+      return all.length === 1 ? all[0] : null;
+    } catch (e) { return null; }
+  }
   var HOME = /\/api\/home(\?|$)/;
   var API = /\/api\//;
   // نداءاتٌ سقوطُها ليس عطلًا يُعلَن: الاستطلاعُ الدوريُّ يسقط بسقوط
@@ -60,7 +85,7 @@
   function save(data) {
     var payload = { at: Date.now(), data: data };
     try {
-      localStorage.setItem(KEY, JSON.stringify(payload));
+      localStorage.setItem(myKey(), JSON.stringify(payload));
       return;
     } catch (e) { /* الحصّةُ ضاقت */ }
     try {
@@ -68,16 +93,18 @@
       Object.keys(data || {}).forEach(function (k) {
         if (HEAVY.indexOf(k) < 0) light[k] = data[k];
       });
-      localStorage.setItem(KEY, JSON.stringify({ at: payload.at, data: light,
+      localStorage.setItem(myKey(), JSON.stringify({ at: payload.at, data: light,
         trimmed: true }));
     } catch (e2) {
-      try { localStorage.removeItem(KEY); } catch (e3) { /* لا يضرّ */ }
+      try { localStorage.removeItem(myKey()); } catch (e3) { /* لا يضرّ */ }
     }
   }
 
   function load() {
     try {
-      var raw = localStorage.getItem(KEY);
+      var k = findKey();
+      if (!k) return null;
+      var raw = localStorage.getItem(k);
       if (!raw) return null;
       var v = JSON.parse(raw);
       return v && v.data && typeof v.at === "number" ? v : null;

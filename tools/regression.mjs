@@ -1033,8 +1033,16 @@ check('no-false-empty', 'الفراغُ لا يُعرَض كأنّه حقيقة'
     has(TRUTH, 'ولا توجد نسخةٌ محفوظةٌ على هذا الجهاز')],
   ['وفيه «إعادة المحاولة»', has(TRUTH, 'إعادة المحاولة')],
   ['و٤٠١ ليست عطلًا بل جلسةٌ انتهت', has(TRUTH, 'res.status === 401')],
-  ['ومخزونُه يُمسح مع إخوته عند تبدّل المستخدم',
-    has(TRUTH, 'var KEY = "sq.boot.truth"')],
+  ['ومخزونُه باسم صاحبه، يُمسح عند تبدّل المستخدم ولا يُمسح عند دخوله',
+    has(TRUTH, 'var PREFIX = "sq.boot.truth.";')
+    && has(WIPE, 'var keepTruth = keep ? BOOT + "truth." + keep : null;')
+    && has(WIPE, 'k !== keepKey && k !== keepTruth')],
+  ['ووسمُ عامل الخدمة يُقرأ فلا يُعرَض القديمُ كأنّه طازج',
+    has(TRUTH, 'res.headers.get("X-SQ-Stale")')
+    && has(read('public/sw.js') || '', 'head.set("X-SQ-Stale"')],
+  ['ومهلةُ الإقلاع في عامل الخدمة ثلاثون ثانيةً لا ثمانٍ',
+    has(read('public/sw.js') || '', 'fetchT(req, isBoot ? 30000 : 8000)')],
+  ['والفحصُ في متصفّحٍ حقيقيّ موجود', !!read('tools/truth-probe.mjs')],
 ]);
 
 check('team-is-the-whole-tree', 'فريقُ المدير شجرتُه كاملةً لا صفُّه الأوّل', [
