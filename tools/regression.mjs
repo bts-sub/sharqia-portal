@@ -1022,7 +1022,7 @@ check('no-false-empty', 'الفراغُ لا يُعرَض كأنّه حقيقة'
   ['وتُحقَن في صفحة التطبيق',
     has(SERVER, 'const withTruth = (src)') && has(SERVER, 'withTruth(withFresh(')],
   ['وآخرُ إقلاعٍ ناجحٍ يُحفَظ على الجهاز',
-    has(TRUTH, 'localStorage.setItem(KEY')],
+    has(TRUTH, 'localStorage.setItem(myKey()')],
   ['والناقصُ لا يُحفَظ على أنّه كامل',
     has(TRUTH, 'if (j && !(j.partial && j.partial.length)) save(j);')],
   ['ويُردّ بدل الفراغ إن تعذّر الخادم',
