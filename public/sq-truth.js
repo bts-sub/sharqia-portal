@@ -168,12 +168,21 @@
   }
 
   function hideBar() {
+    barKind = "";
     var el = document.getElementById(BAR_ID);
     if (el && el.parentNode) el.parentNode.removeChild(el);
   }
 
+  // ⚠️ والخبرُ المفصَّل لا يُزاحمه المجمَل: الإقلاعُ يسقط فيُرفع شريطُ
+  //    «هذه بياناتٌ محفوظةٌ منذ كذا»، ثمّ يسقط نداءٌ آخرُ بعده فيرفع
+  //    «تعذّر تحميل البيانات» فيمحو ما هو أنفعُ منه. فالأوّلُ يبقى.
+  var barKind = "";
+
   function showBar(kind, text) {
     if (!document.body) return;
+    if (kind === "down" && barKind === "stale"
+        && document.getElementById(BAR_ID)) return;
+    barKind = kind;
     var warm = kind === "stale";
     var el = document.getElementById(BAR_ID);
     if (!el) {

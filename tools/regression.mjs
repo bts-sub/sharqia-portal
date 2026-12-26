@@ -1039,6 +1039,8 @@ check('no-false-empty', 'الفراغُ لا يُعرَض كأنّه حقيقة'
     && has(TRUTH, 'if (v.login && me && v.login !== me) return null;')
     && has(WIPE, 'if (!t || (t.login && t.login !== keep)) {')
     && has(WIPE, 'window.localStorage.removeItem(SNAP);')],
+  ['والخبرُ المفصَّل لا يمحوه المجمَل',
+    has(TRUTH, 'if (kind === "down" && barKind === "stale"')],
   ['ووسمُ عامل الخدمة يُقرأ فلا يُعرَض القديمُ كأنّه طازج',
     has(TRUTH, 'res.headers.get("X-SQ-Stale")')
     && has(read('public/sw.js') || '', 'head.set("X-SQ-Stale"')],
