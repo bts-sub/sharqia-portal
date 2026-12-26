@@ -1034,11 +1034,11 @@ check('no-false-empty', 'الفراغُ لا يُعرَض كأنّه حقيقة'
   ['وفيه «إعادة المحاولة»', has(TRUTH, 'إعادة المحاولة')],
   ['و٤٠١ ليست عطلًا بل جلسةٌ انتهت', has(TRUTH, 'res.status === 401')],
   ['وصاحبُه مكتوبٌ فيه، فيبقى له ويُمسَح لغيره',
-    has(TRUTH, 'var KEY = "sq.boot.truth";')
+    has(TRUTH, 'var KEY = "sq.snap";')
     && has(TRUTH, 'login: whoami()') && has(TRUTH, 'function stampOwner()')
     && has(TRUTH, 'if (v.login && me && v.login !== me) return null;')
-    && has(WIPE, 'truthIsHis = !!(t && (!t.login || t.login === keep));')
-    && has(WIPE, 'if (k === TRUTH) return !truthIsHis;')],
+    && has(WIPE, 'if (!t || (t.login && t.login !== keep)) {')
+    && has(WIPE, 'window.localStorage.removeItem(SNAP);')],
   ['ووسمُ عامل الخدمة يُقرأ فلا يُعرَض القديمُ كأنّه طازج',
     has(TRUTH, 'res.headers.get("X-SQ-Stale")')
     && has(read('public/sw.js') || '', 'head.set("X-SQ-Stale"')],
