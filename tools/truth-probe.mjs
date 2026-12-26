@@ -81,8 +81,7 @@ async function attemptLogin() {
     if (!clicked) { await sleep(3000); continue; }
     for (let i = 0; i < 24; i++) {
       await sleep(1500);
-      if (await ev(() => Object.keys(localStorage)
-        .some(z => z.indexOf('sq.boot.truth.') === 0))) return true;
+      if (await ev(() => !!localStorage.getItem('sq.boot.truth'))) return true;
       // رجعت الشاشةُ إلى الدخول؟ (إعادةُ تحميلٍ) — أعِد الكَرّة.
       if (i > 8 && await ev(() => !!document.querySelector('input[type=password]'))) break;
     }
@@ -97,11 +96,8 @@ ok('[١] آخرُ إقلاعٍ ناجحٍ حُفظ على الجهاز', saved,
 if (!saved) { await browser.close(); process.exit(1); }
 
 const stamp = await ev(() => {
-  try {
-    const k = Object.keys(localStorage)
-      .find(z => z.indexOf('sq.boot.truth.') === 0);
-    return JSON.parse(localStorage.getItem(k) || '{}').at || 0;
-  } catch (e) { return 0; }
+  try { return JSON.parse(localStorage.getItem('sq.boot.truth') || '{}').at || 0; }
+  catch (e) { return 0; }
 });
 ok('[٢] ومعه تاريخُه', stamp > 0 && Date.now() - stamp < 10 * 60 * 1000);
 
@@ -146,8 +142,7 @@ await sleep(12000);
 //    `Sq9wipe` عند كلِّ دخول — فالسقوطُ مرّتين متتاليتين لا يجد في
 //    الثانية شيئًا. (رُصد في هذا الفحص نفسِه.)
 ok('[٣أ] والمحفوظُ يبقى لمرّةٍ ثانية',
-  await ev(() => Object.keys(localStorage)
-    .some(z => z.indexOf('sq.boot.truth.') === 0)));
+  await ev(() => !!localStorage.getItem('sq.boot.truth')));
 
 const bar = await ev(() => {
   const el = document.getElementById('sq-truth-bar');
@@ -172,11 +167,7 @@ ok('[٧] ولا تقول «لا توجد طلبات» كذبًا',
 
 // ══ وبلا محفوظٍ: لا يُختلَق شيء ═════════════════════════════════════════
 await killSW();
-await ev(() => {
-  Object.keys(localStorage)
-    .filter(z => z.indexOf('sq.boot.truth.') === 0)
-    .forEach(z => localStorage.removeItem(z));
-});
+await ev(() => { try { localStorage.removeItem('sq.boot.truth'); } catch (e) {} });
 await page.reload({ waitUntil: 'domcontentloaded', timeout: 60000 });
 await sleep(12000);
 const bare = await ev(() => {

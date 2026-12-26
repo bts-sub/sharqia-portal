@@ -1022,7 +1022,7 @@ check('no-false-empty', 'الفراغُ لا يُعرَض كأنّه حقيقة'
   ['وتُحقَن في صفحة التطبيق',
     has(SERVER, 'const withTruth = (src)') && has(SERVER, 'withTruth(withFresh(')],
   ['وآخرُ إقلاعٍ ناجحٍ يُحفَظ على الجهاز',
-    has(TRUTH, 'localStorage.setItem(myKey()')],
+    has(TRUTH, 'localStorage.setItem(KEY, JSON.stringify(payload));')],
   ['والناقصُ لا يُحفَظ على أنّه كامل',
     has(TRUTH, 'if (j && !(j.partial && j.partial.length)) save(j);')],
   ['ويُردّ بدل الفراغ إن تعذّر الخادم',
@@ -1033,10 +1033,12 @@ check('no-false-empty', 'الفراغُ لا يُعرَض كأنّه حقيقة'
     has(TRUTH, 'ولا توجد نسخةٌ محفوظةٌ على هذا الجهاز')],
   ['وفيه «إعادة المحاولة»', has(TRUTH, 'إعادة المحاولة')],
   ['و٤٠١ ليست عطلًا بل جلسةٌ انتهت', has(TRUTH, 'res.status === 401')],
-  ['ومخزونُه باسم صاحبه، يُمسح عند تبدّل المستخدم ولا يُمسح عند دخوله',
-    has(TRUTH, 'var PREFIX = "sq.boot.truth.";')
-    && has(WIPE, 'var keepTruth = keep ? BOOT + "truth." + keep : null;')
-    && has(WIPE, 'k !== keepKey && k !== keepTruth')],
+  ['وصاحبُه مكتوبٌ فيه، فيبقى له ويُمسَح لغيره',
+    has(TRUTH, 'var KEY = "sq.boot.truth";')
+    && has(TRUTH, 'login: whoami()')
+    && has(TRUTH, 'if (v.login && me && v.login !== me) return null;')
+    && has(WIPE, 'truthIsHis = !!(t && t.login === keep);')
+    && has(WIPE, 'if (k === TRUTH) return !truthIsHis;')],
   ['ووسمُ عامل الخدمة يُقرأ فلا يُعرَض القديمُ كأنّه طازج',
     has(TRUTH, 'res.headers.get("X-SQ-Stale")')
     && has(read('public/sw.js') || '', 'head.set("X-SQ-Stale"')],

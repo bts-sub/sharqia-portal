@@ -38,19 +38,30 @@
    */
   window.Sq9wipe = function (keep) {
     var keepKey = keep ? BOOT + keep : null;
-    // ⚠️ ونسخةُ الطوارئ لصاحبها تبقى كمخزونه: `sq.boot.truth.<login>` هي
-    //    ما يُعرَض حين يسقط الخادم (public/sq-truth.js). وكانت تُمسَح عند
-    //    كلِّ دخولٍ لأنّها تبدأ بـ`sq.boot.` — فالسقوطُ مرّتين متتاليتين
-    //    لا يجد في الثانية شيئًا. وتُمسَح عند الخروج وعند تبدُّل المستخدم
-    //    كإخوتها، فالضمانُ قائم.
-    var keepTruth = keep ? BOOT + "truth." + keep : null;
+    // ⚠️ ونسخةُ الطوارئ تبقى لصاحبها: `sq.boot.truth` هي ما يُعرَض حين
+    //    يسقط الخادم (public/sq-truth.js). وكانت تُمسَح عند كلِّ دخولٍ
+    //    لأنّها تبدأ بـ`sq.boot.` — فالسقوطُ مرّتين متتاليتين لا يجد في
+    //    الثانية شيئًا، وهو الحالُ الأرجحُ حين يتعثّر الخادم.
+    //    وصاحبُها مكتوبٌ **في جسمها** لا في اسمها: لحظةَ حفظها قد لا
+    //    يكون اسمُ الداخل قد كُتب بعد، فاسمٌ مركَّبٌ يُحفَظ بواحدٍ ويُمسَح
+    //    بآخر. فتُقرأ ويُنظَر في صاحبها: تبقى له، وتُمسَح لغيره وعند
+    //    الخروج — فالضمانُ قائمٌ كما كان.
+    var TRUTH = BOOT + "truth";
+    var truthIsHis = false;
+    if (keep) {
+      try {
+        var t = JSON.parse(window.localStorage.getItem(TRUTH) || "null");
+        truthIsHis = !!(t && t.login === keep);
+      } catch (e) { truthIsHis = false; }
+    }
     var n = 0;
     try {
       // ⚠️ والمسوّداتُ صارت في localStorage لا sessionStorage: كانت تموت
       //   مع إغلاق اللسان، فمن ملأ نصفَ نموذجٍ وأغلق التطبيق وجده فارغًا.
       //   فتُمسَح من هنا أيضًا — مسوّدةُ من سبق ليست مسوّدةَ من بعده.
       n += wipeFrom(window.localStorage, function (k) {
-        return (k.indexOf(BOOT) === 0 && k !== keepKey && k !== keepTruth)
+        if (k === TRUTH) return !truthIsHis;
+        return (k.indexOf(BOOT) === 0 && k !== keepKey)
           || k.indexOf(DRAFT) === 0;
       });
     } catch (e) { /* لا مخزنَ محلّيّ — لا شيء يُمسَح */ }

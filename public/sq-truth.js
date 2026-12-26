@@ -44,31 +44,18 @@
   window.SQ_TRUTH = true;
   if (typeof window.fetch !== "function") return;
 
-  // ⚠️ المفتاحُ باسم صاحبه: `Sq9wipe(login)` يمسح كلَّ `sq.boot.*` إلّا
-  //    مخزونَ الداخل. وكان المفتاحُ `sq.boot.truth` بلا اسمٍ فيُمسَح عند
-  //    **كلِّ** دخول — فالشبكةُ الساقطةُ مرّتين متتاليتين لا تجد محفوظًا
-  //    في الثانية. (رُصد في الفحص: «بعد الإسقاط: محفوظٌ=false».)
-  //    و`sq-wipe.js` يستثني `sq.boot.truth.<login>` كما يستثني أخاه.
-  var PREFIX = "sq.boot.truth.";
+  // ⚠️ مفتاحٌ واحدٌ، وصاحبُه **بداخله** لا في اسمه: جُرِّب الاسمُ المركَّب
+  //    (`sq.boot.truth.<login>`) فسقط — لحظةَ الحفظ قد لا يكون
+  //    `sharqia_login` قد كُتب بعد، فيُحفَظ باسمٍ ثمّ يُمسَح باسمٍ آخر.
+  //    وبالصاحبِ في الجسم يَصدُق الحكمان معًا: `sq-wipe` يقرؤه فيُبقيه
+  //    لصاحبه ويمسحه لغيره، وهذه الطبقةُ ترفض ما ليس لصاحب الجلسة.
+  var KEY = "sq.boot.truth";
 
   function whoami() {
     try {
       var v = localStorage.getItem("sharqia_login") || "";
-      return String(v).replace(/^"|"$/g, "").trim() || "u";
-    } catch (e) { return "u"; }
-  }
-
-  function myKey() { return PREFIX + whoami(); }
-
-  /** مفتاحُ صاحب الجلسة، وإلّا الوحيدُ الموجود — ولا يُخلط اثنان. */
-  function findKey() {
-    var mine = myKey();
-    try {
-      if (localStorage.getItem(mine)) return mine;
-      var all = Object.keys(localStorage)
-        .filter(function (k) { return k.indexOf(PREFIX) === 0; });
-      return all.length === 1 ? all[0] : null;
-    } catch (e) { return null; }
+      return String(v).replace(/^"|"$/g, "").trim();
+    } catch (e) { return ""; }
   }
   var HOME = /\/api\/home(\?|$)/;
   var API = /\/api\//;
@@ -83,9 +70,9 @@
   var HEAVY = ["attendanceLog", "attendanceMonitor", "team", "users"];
 
   function save(data) {
-    var payload = { at: Date.now(), data: data };
+    var payload = { at: Date.now(), login: whoami(), data: data };
     try {
-      localStorage.setItem(myKey(), JSON.stringify(payload));
+      localStorage.setItem(KEY, JSON.stringify(payload));
       return;
     } catch (e) { /* الحصّةُ ضاقت */ }
     try {
@@ -93,21 +80,24 @@
       Object.keys(data || {}).forEach(function (k) {
         if (HEAVY.indexOf(k) < 0) light[k] = data[k];
       });
-      localStorage.setItem(myKey(), JSON.stringify({ at: payload.at, data: light,
-        trimmed: true }));
+      localStorage.setItem(KEY, JSON.stringify({ at: payload.at,
+        login: payload.login, data: light, trimmed: true }));
     } catch (e2) {
-      try { localStorage.removeItem(myKey()); } catch (e3) { /* لا يضرّ */ }
+      try { localStorage.removeItem(KEY); } catch (e3) { /* لا يضرّ */ }
     }
   }
 
   function load() {
     try {
-      var k = findKey();
-      if (!k) return null;
-      var raw = localStorage.getItem(k);
+      var raw = localStorage.getItem(KEY);
       if (!raw) return null;
       var v = JSON.parse(raw);
-      return v && v.data && typeof v.at === "number" ? v : null;
+      if (!v || !v.data || typeof v.at !== "number") return null;
+      // ⚠️ ولا يُعرَض محفوظُ غيرِه: جهازٌ يتناوبه اثنان لا يرث أحدُهما
+      //    بياناتِ الآخر ولو تأخّر `sq-wipe` لحظة.
+      var me = whoami();
+      if (v.login && me && v.login !== me) return null;
+      return v;
     } catch (e) { return null; }
   }
 
