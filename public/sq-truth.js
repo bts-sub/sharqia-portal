@@ -213,6 +213,19 @@
 
     return out.then(function (res) {
       if (res && res.ok) {
+        // ⚠️ وعاملُ الخدمة قد يردُّ محفوظَه بحالة 200 حين تنتهي مهلتُه
+        //    (ثلاثون ثانيةً للإقلاع، ثمانٍ لغيره) — فيبدو طازجًا وليس به.
+        //    فيَسِمُه بـ`X-SQ-Stale` ونقرؤه هنا: شريطٌ بتاريخه، ولا يُحفَظ
+        //    على أنّه آخرُ قراءةٍ ناجحة.
+        var swStale = null;
+        try { swStale = res.headers && res.headers.get("X-SQ-Stale"); }
+        catch (e) { /* ردٌّ بلا ترويسات */ }
+        if (swStale) {
+          var when = Date.parse(swStale);
+          showBar("stale", "تعذّر الوصولُ إلى الخادم. هذه نسخةٌ محفوظةٌ على "
+            + "الجهاز" + (when ? " — " + whenText(when) : "") + ".");
+          return res;
+        }
         if (isHome) {
           hideBar();
           try {

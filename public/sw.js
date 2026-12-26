@@ -255,16 +255,32 @@ self.addEventListener("fetch", (e) => {
     }
     if (url.pathname.startsWith("/api/health")) return;   // فحوصٌ لا معنى لتخزينها
     // القراءات: الشبكة أولًا بمهلة، ثم آخر نسخةٍ محفوظة عند الانقطاع أو البطء.
+    // ⚠️ وإقلاعُ الشاشة مهلتُه أطول: `/api/home` أحدَ عشرَ قسمًا وخمسون
+    //    نداءَ أودو، وقِيس من ١٦ إلى ٣٣ ثانيةً على حِملٍ عالٍ (انظر
+    //    lib/homeCache.js). فمهلةُ الثماني ثوانٍ كانت تقطعه وهو ناجح، ثمّ
+    //    تردُّ `Response.error()` إن لم يكن محفوظًا — فتُرسَم «لا توجد
+    //    طلبات» وعلى الخادم ٧٦. وهي «الثماني ثوانٍ» التي في تقرير الفحص.
+    const isBoot = url.pathname === "/api/home";
     e.respondWith((async () => {
       try {
-        const fresh = await fetchT(req, 8000);
+        const fresh = await fetchT(req, isBoot ? 30000 : 8000);
         if (fresh && fresh.status === 200) {
           const c = await caches.open(APIDATA);
           c.put(req, fresh.clone());
         }
         return fresh;
       } catch {
-        return (await caches.match(req, { cacheName: APIDATA })) || Response.error();
+        // ⚠️ والمحفوظُ يُوسَم: كان يُردُّ بحالة 200 كأنّه طازج، فترسم
+        //    الواجهةُ بياناتٍ قديمةً ولا أحدَ يعلم. فيُضاف وسمٌ تقرؤه
+        //    طبقةُ الصدق (public/sq-truth.js) فتُظهر شريطًا بتاريخه.
+        const hit = await caches.match(req, { cacheName: APIDATA });
+        if (!hit) return Response.error();
+        try {
+          const head = new Headers(hit.headers);
+          head.set("X-SQ-Stale", hit.headers.get("date") || "1");
+          return new Response(await hit.blob(),
+            { status: hit.status, statusText: hit.statusText, headers: head });
+        } catch { return hit; }
       }
     })());
     return;
