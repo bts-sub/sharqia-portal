@@ -794,12 +794,14 @@ export async function managedDepartmentIds(empId) {
 export async function teamRequestDomain(empId) {
   const id = Number(empId) || 0;
   if (!id) return null;
+  // ⚠️ وبالشجرة كاملةً كما في «فريقي» — تعريفٌ واحدٌ لا تعريفان: من يراه
+  //    المديرُ في شاشته يجب أن يرى طلباتِه ويعتمدَها. انظر teamDomain.
   const deptIds = await managedDepartmentIds(id);
   return deptIds.length
     ? ["&", ["employee_id", "!=", id],
-      "|", ["employee_id.parent_id", "=", id],
-      ["employee_id.department_id", "in", deptIds]]
-    : [["employee_id.parent_id", "=", id], ["employee_id", "!=", id]];
+      "|", ["employee_id.id", "child_of", id],
+      ["employee_id.department_id", "child_of", deptIds]]
+    : [["employee_id.id", "child_of", id], ["employee_id", "!=", id]];
 }
 
 /** نطاقُ «فريقي» على hr.employee — يستثني صاحبَه وحساباتِ النظام.
@@ -815,14 +817,21 @@ export async function teamRequestDomain(empId) {
 //    المباشرين وحدَهم، ولا مرؤوسَ لها غالبًا فتخرج فارغة.
 const TEAM_IS_EVERYONE = ["hr", "hrm", "admin"];
 
+// ⚠️ والشجرةُ كاملةً لا الصفُّ الأوّل: `parent_id = X` لا يُرجع إلّا من
+//    يرفع تقريرَه إليه مباشرةً. ومن تحت هؤلاء — مرؤوسو مرؤوسيه — لا
+//    يظهرون، وهم من فريقه بالقياس وبشجرةِ أودو نفسِها. قِيس على الإنتاج
+//    (٢٦ ديسمبر ٢٠٢٦): «م. عبداللطيف» له ٦ مباشرين و**١٠** في شجرته،
+//    فأربعةٌ من رجاله كانوا خارجَ شاشته وخارجَ وارِدِه.
+//    و`child_of` على `id` يُرجع الشجرةَ ومعها صاحبُها — وقد استُثني في
+//    `base`. وعلى الأقسام كذلك: قسمٌ تحته أقسامٌ يملكها مديرُه كلَّها.
 export async function teamDomain(empId, role = "") {
   const base = [["id", "!=", empId], ["sharqia_hide_in_lists", "=", false]];
   if (TEAM_IS_EVERYONE.includes(String(role || ""))) return base;
   const deptIds = await managedDepartmentIds(empId);
   return deptIds.length
-    ? [...base, "|", ["parent_id", "=", empId],
-      ["department_id", "in", deptIds]]
-    : [...base, ["parent_id", "=", empId]];
+    ? [...base, "|", ["id", "child_of", empId],
+      ["department_id", "child_of", deptIds]]
+    : [...base, ["id", "child_of", empId]];
 }
 
 /** هل تحرّك الطلبُ عمّا كان عليه قبل الإجراء؟ — السجلُّ هو الحَكَم لا الردّ.
@@ -1579,7 +1588,15 @@ export async function isLineManagerOf(actorEmpId, empId) {
     //    ولا زرَّ له — وهو من يُسأل عن الرجل. فالتعريفُ واحدٌ في
     //    الشاشة والوارد والاعتماد (hr.department.manager_id)،
     //    ومطابقٌ لما في الأدون (_actor_is_line_manager).
-    if (dept && (await managedDepartmentIds(actor)).includes(dept)) return true;
+    // ⚠️ والقسمُ بفروعه: إدارةٌ تحتها أقسامٌ يملكها مديرُها كلَّها، وهو ما
+    //    تعرضه له شاشةُ «فريقي» (child_of). فلولا هذا رأى الرجلَ في فريقه
+    //    ولا زرَّ اعتمادٍ له.
+    if (dept) {
+      const mine = await managedDepartmentIds(actor);
+      if (mine.includes(dept)) return true;
+      if (mine.length && await odoo.execKw("hr.department", "search_count",
+        [[["id", "=", dept], ["id", "child_of", mine]]])) return true;
+    }
     return false;
   } catch (e) {
     // تعذّرت القراءة: لا يُفتح الاعتماد بناءً على مجهول
