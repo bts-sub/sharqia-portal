@@ -1501,9 +1501,29 @@ async function managerVacancy(empIds) {
   const ids = [...new Set(empIds.filter(Boolean))];
   const out = new Map();
   if (!ids.length) return out;
-  const emps = await odoo.searchRead("hr.employee", [["id", "in", ids]], ["parent_id"], { limit: 500 });
-  const bossOf = new Map(emps.map((e) => [e.id, e.parent_id?.[0] || null]));
-  const bosses = [...new Set([...bossOf.values()].filter(Boolean))];
+  // ⚠️ والمديرُ هنا بالتعريف الواحد: مديرُه المباشر **أو مديرُ قسمه** —
+  //    وهو نفسُ ما تُبنى عليه شاشةُ «فريقي» ووارِدُ الطلبات وفحصُ
+  //    `isLineManagerOf`. وكان يُقرأ `parent_id` وحدَه هنا، فمن لا أبَ له
+  //    في الشجرة يُحكَم بأنّ مرحلةَ مديره **شاغرة** — فتُتخطّى تلقائيًّا
+  //    (انظر التخطّي في request.get) وتعتمدها الموارد البشرية، **ومديرُ
+  //    قسمه يرى الطلبَ في وارده ولا يُسأل عنه**. وهو نقضُ المرحلة التي
+  //    وُجدت لرأيه. (٣٢٩ موظفًا في القاعدة، ولستّةٍ فقط مرؤوسون مباشرون.)
+  const emps = await odoo.searchRead("hr.employee", [["id", "in", ids]],
+    ["parent_id", "department_id"], { limit: 500 });
+  const deptIds = [...new Set(emps.map((e) => e.department_id?.[0]).filter(Boolean))];
+  const deptBoss = new Map();
+  if (deptIds.length) {
+    const ds = await odoo.searchRead("hr.department", [["id", "in", deptIds]],
+      ["manager_id"], { limit: 200 });
+    for (const d of ds) deptBoss.set(d.id, d.manager_id?.[0] || null);
+  }
+  // لكلِّ موظّفٍ من يصحّ أن يعتمد مرحلتَه: أبوه في الشجرة، ثمّ مديرُ قسمه.
+  // ولا يُعَدُّ المرءُ مديرَ نفسِه — فلا اعتمادَ ذاتيّ.
+  const bossOf = new Map(emps.map((e) => {
+    const chain = [e.parent_id?.[0] || null, deptBoss.get(e.department_id?.[0]) || null];
+    return [e.id, chain.filter((b) => b && b !== e.id)];
+  }));
+  const bosses = [...new Set([].concat(...bossOf.values()))];
   const able = new Set();
   if (bosses.length) {
     const accts = await odoo.searchRead("sharqia.portal.user",
@@ -1512,10 +1532,8 @@ async function managerVacancy(empIds) {
     for (const a of accts)
       if (APPROVING_ROLES.includes(a.role)) able.add(a.employee_id?.[0]);
   }
-  for (const id of ids) {
-    const boss = bossOf.get(id);
-    out.set(id, !boss || boss === id || !able.has(boss));
-  }
+  for (const id of ids)
+    out.set(id, !(bossOf.get(id) || []).some((b) => able.has(b)));
   return out;
 }
 

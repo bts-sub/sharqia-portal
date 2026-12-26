@@ -1057,6 +1057,9 @@ check('team-is-the-whole-tree', 'فريقُ المدير شجرتُه كاملة
     && has(ACTIONS, '["employee_id.department_id", "child_of", deptIds]')],
   ['ولا يبقى الصفُّ الأوّلُ وحدَه',
     !has(ACTIONS, '"|", ["parent_id", "=", empId],')],
+  ['ومرحلةُ المدير ليست «شاغرة» ومديرُ القسم قائم',
+    has(ACTIONS, 'const chain = [e.parent_id?.[0] || null, deptBoss.get(e.department_id?.[0]) || null];')
+    && !has(ACTIONS, 'out.set(id, !boss || boss === id || !able.has(boss));')],
   ['والاعتمادُ يتبع القسمَ بفروعه',
     has(ACTIONS, '["id", "child_of", mine]')],
 ]);
