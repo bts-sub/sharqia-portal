@@ -393,6 +393,25 @@ if (fs.existsSync(frontendPath)) {
     : src.replace("</body>",
       `<script src="/sq-fresh.js?v=${config.version}" defer></script></body>`);
 
+  // ⚠️ الفراغُ الكاذب: الحزمةُ تبتلع كلَّ عطلٍ في `catch { return null }`،
+  //    و`null` تصير `[]`، و`[]` تُرسَم «لا توجد طلبات» — وعلى الخادم ٧٦.
+  //    فيُحفَظ آخرُ إقلاعٍ ناجحٍ على الجهاز، ويُردّ بدل الفراغ إن تعذّر
+  //    الخادم، ويُقال في شريطٍ ظاهرٍ متى حُفظ ومعه «إعادة المحاولة».
+  //    والتفصيلُ في public/sq-truth.js.
+  const withTruth = (src) => src.includes("/sq-truth.js") ? src
+    : src.replace("</body>",
+      `<script src="/sq-truth.js?v=${config.version}" defer></script></body>`);
+
+  // ⚠️ التكبيرُ كان ممنوعًا: `maximum-scale=1.0, user-scalable=no`. ومن
+  //    ضعُف بصرُه لا يستطيع تكبيرَ خطٍّ مقاسُه ١٢، ولا حيلةَ له. وiOS
+  //    يتجاهل `user-scalable=no` منذ العاشرة أصلًا، فالمنعُ لم يكن يقع
+  //    إلّا على أندرويد وسطح المكتب — أي على من يحتاجه.
+  //    و`maximum-scale=5` تُبقي حقولَ الإدخال من القفز على iOS.
+  const withZoom = (src) => src.replace(
+    /<meta name="viewport" content="[^"]*"\s*\/?>/,
+    '<meta name="viewport" content="width=device-width, initial-scale=1.0, '
+    + 'maximum-scale=5.0, viewport-fit=cover" />');
+
   // ⚠️ مسارُ الاعتماد: الحزمةُ تحمل جدولَها الخاصَّ وقد تخلّف عن أودو —
   // بلا مرحلة «مدير الموارد البشرية». وهذا السكربتُ يجلب الخريطةَ من أودو
   // ويضعها في window.Sq9flow، والحزمةُ تقرؤها قبل جدولها. والتفصيلُ في
@@ -431,9 +450,9 @@ if (fs.existsSync(frontendPath)) {
   const withPw = (src) => src.includes("/sq-pw.js") ? src
     : src.replace("</body>",
       `<script src="/sq-pw.js?v=${config.version}" defer></script></body>`);
-  const indexHtml = withPw(withFace(withCustody(withFlow(withFresh(withUpdate(withDateFit(
-    withEos(withWipe(withWide(withNavUrl(withSchedule(
-      bust(stamp(fs.readFileSync(frontendPath, "utf8")))))))))))))));
+  const indexHtml = withPw(withFace(withCustody(withFlow(withTruth(withFresh(withUpdate(
+    withDateFit(withEos(withWipe(withWide(withNavUrl(withSchedule(withZoom(
+      bust(stamp(fs.readFileSync(frontendPath, "utf8")))))))))))))))));
   const swSource = stamp(fs.readFileSync(path.join(publicDir, "sw.js"), "utf8"));
   console.log(`📦 نسخة التطبيق المنشورة: ${config.version}`);
 

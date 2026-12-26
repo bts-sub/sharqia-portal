@@ -612,7 +612,8 @@ check('self-update', 'التطبيقُ يُحدِّث نفسَه بلا مسحِ
   ['ملفُّ التحديث موجودٌ ومحقون',
     !!read('public/sq-update.js') && has(SERVER, '/sq-update.js?v=')],
   ['ويُحقَن بعد الحزمة فيغلب تعريفَها',
-    has(SERVER, 'withUpdate(withDateFit(')],
+    has(SERVER, 'withUpdate(')
+    && /withUpdate\(\s*withDateFit\(/.test(SERVER)],
   ['وتصعيدٌ لا محاولةٌ واحدة',
     has(read('public/sq-update.js') || '', 'n >= 3 || k.indexOf("static-") !== 0')
     && has(read('public/sq-update.js') || '', 'reg.unregister()')],
@@ -858,7 +859,7 @@ check('team-definition', 'فريقُ المدير: مرؤوسوه وأقسامُ
   ['وشاشةُ الفريق تقرؤه منها لا بنطاقٍ خاصٍّ بها',
     has(ACTIONS, 'await teamDomain(empId, ctx?.user?.role), TEAM_FIELDS')],
   ['ووارِدُ المدير يقرؤه كذلك فلا يرى موظفًا ولا يرى طلبَه',
-    has(ACTIONS, '["employee_id.department_id", "in", deptIds]')
+    has(ACTIONS, '["employee_id.department_id", "child_of", deptIds]')
     && has(ACTIONS, 'const teamDom = empId ? await teamRequestDomain(empId) : null;')],
   ['ولا يُقرأ parent_id وحدَه في شاشة الفريق',
     !has(ACTIONS, '[["parent_id", "=", empId]], TEAM_FIELDS')],
@@ -947,7 +948,8 @@ check('manager-is-one-definition', 'المديرُ تعريفٌ واحد: شاش
   ['ولا يُقصَر على حاملِ دور «مدير»',
     !has(ACTIONS, 'if (role === "manager" && empId) {')],
   ['ومديرُ القسم مديرٌ في فحص السلسلة',
-    has(ACTIONS, '(await managedDepartmentIds(actor)).includes(dept)')],
+    has(ACTIONS, 'const mine = await managedDepartmentIds(actor);')
+    && has(ACTIONS, 'if (mine.includes(dept)) return true;')],
   ['ويعتمد مرحلتَه ولو كان دورُه «موظف»',
     has(REQS, 'const standInManager = stage === "manager" && !isApprover')
     && has(REQS, 'if (standInManager) return rec;')],
@@ -1011,6 +1013,56 @@ check('api-model-calls', 'دوالُّ @api.model تُنادى بلا وسائط
     && !has(ACTIONS, '"sharqia_face_conf", [[]])')],
   ['ولا نداءَ آخرَ بقائمةٍ فارغةٍ داخل قائمة',
     !/execKw\("[^"]+", "[A-Za-z_][A-Za-z0-9_]*", \[\[\]\]/.test(ACTIONS)],
+]);
+
+const TRUTH = read('public/sq-truth.js');
+
+check('no-false-empty', 'الفراغُ لا يُعرَض كأنّه حقيقة', [
+  ['طبقةُ الصدق موجودةٌ بمصدرٍ مقروء', !!TRUTH],
+  ['وتُحقَن في صفحة التطبيق',
+    has(SERVER, 'const withTruth = (src)') && has(SERVER, 'withTruth(withFresh(')],
+  ['وآخرُ إقلاعٍ ناجحٍ يُحفَظ على الجهاز',
+    has(TRUTH, 'localStorage.setItem(KEY')],
+  ['والناقصُ لا يُحفَظ على أنّه كامل',
+    has(TRUTH, 'if (j && !(j.partial && j.partial.length)) save(j);')],
+  ['ويُردّ بدل الفراغ إن تعذّر الخادم',
+    has(TRUTH, 'return new Response(body, {')],
+  ['ويُقال متى حُفظ',
+    has(TRUTH, 'هذه آخرُ بياناتٍ محفوظة') && has(TRUTH, 'function whenText(at)')],
+  ['وبلا محفوظٍ لا يُختلَق شيء',
+    has(TRUTH, 'ولا توجد نسخةٌ محفوظةٌ على هذا الجهاز')],
+  ['وفيه «إعادة المحاولة»', has(TRUTH, 'إعادة المحاولة')],
+  ['و٤٠١ ليست عطلًا بل جلسةٌ انتهت', has(TRUTH, 'res.status === 401')],
+  ['ومخزونُه يُمسح مع إخوته عند تبدّل المستخدم',
+    has(TRUTH, 'var KEY = "sq.boot.truth"')],
+]);
+
+check('team-is-the-whole-tree', 'فريقُ المدير شجرتُه كاملةً لا صفُّه الأوّل', [
+  ['شاشةُ «فريقي» بالشجرة', has(ACTIONS, '["id", "child_of", empId]')],
+  ['وأقسامُه بفروعها', has(ACTIONS, '["department_id", "child_of", deptIds]')],
+  ['ووارِدُ الطلبات بالتعريف نفسِه',
+    has(ACTIONS, '["employee_id.id", "child_of", id]')
+    && has(ACTIONS, '["employee_id.department_id", "child_of", deptIds]')],
+  ['ولا يبقى الصفُّ الأوّلُ وحدَه',
+    !has(ACTIONS, '"|", ["parent_id", "=", empId],')],
+  ['والاعتمادُ يتبع القسمَ بفروعه',
+    has(ACTIONS, '["id", "child_of", mine]')],
+]);
+
+check('the-app-can-be-zoomed', 'التكبيرُ مسموح — لمن ضعُف بصرُه', [
+  ['المنعُ رُفع من وسم العرض',
+    has(SERVER, 'const withZoom = (src)')
+    && has(SERVER, 'maximum-scale=5.0, viewport-fit=cover')],
+  ['ويُطبَّق فعلًا', has(SERVER, 'withSchedule(withZoom(')],
+]);
+
+check('read-all-is-visible', '«تعليم الكل مقروء» يُرى في الوضعين', [
+  ['لا أبيضُ على أبيض',
+    !has(BUNDLE, 'background:"#ffffff18",border:"none",borderRadius:9,'
+      + 'padding:"6px 10px",color:"#fff"')],
+  ['بل حدٌّ بلون النصّ ولونٌ موروث',
+    has(BUNDLE, 'border:"1px solid currentColor"')],
+  ['والرقعةُ بمصدرٍ مقروء', !!read('tools/patch-readall-contrast.pl')],
 ]);
 
 // ── التقرير ───────────────────────────────────────────────────────────
