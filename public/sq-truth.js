@@ -101,6 +101,21 @@
     } catch (e) { return null; }
   }
 
+  /** ختمُ الصاحب متأخّرًا: نسخةٌ حُفظت قبل أن يُكتب اسمُ الداخل تُختَم
+   *  الآن — فلا تبقى بلا اسمٍ أكثرَ من فتحةٍ واحدة، و`sq-wipe` يعرف
+   *  لمن هي حين يبدّل الجهازُ صاحبَه. */
+  (function stampOwner() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      if (!raw) return;
+      var v = JSON.parse(raw);
+      var me = whoami();
+      if (!v || v.login || !me) return;
+      v.login = me;
+      localStorage.setItem(KEY, JSON.stringify(v));
+    } catch (e) { /* لا يضرّ */ }
+  }());
+
   // ══ متى حُفظ — بالعربيّة، نسبيًّا ومطلقًا معًا ═══════════════════════
   function two(n) { return (n < 10 ? "0" : "") + n; }
 

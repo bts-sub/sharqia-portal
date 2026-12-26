@@ -1035,9 +1035,9 @@ check('no-false-empty', 'الفراغُ لا يُعرَض كأنّه حقيقة'
   ['و٤٠١ ليست عطلًا بل جلسةٌ انتهت', has(TRUTH, 'res.status === 401')],
   ['وصاحبُه مكتوبٌ فيه، فيبقى له ويُمسَح لغيره',
     has(TRUTH, 'var KEY = "sq.boot.truth";')
-    && has(TRUTH, 'login: whoami()')
+    && has(TRUTH, 'login: whoami()') && has(TRUTH, 'function stampOwner()')
     && has(TRUTH, 'if (v.login && me && v.login !== me) return null;')
-    && has(WIPE, 'truthIsHis = !!(t && t.login === keep);')
+    && has(WIPE, 'truthIsHis = !!(t && (!t.login || t.login === keep));')
     && has(WIPE, 'if (k === TRUTH) return !truthIsHis;')],
   ['ووسمُ عامل الخدمة يُقرأ فلا يُعرَض القديمُ كأنّه طازج',
     has(TRUTH, 'res.headers.get("X-SQ-Stale")')
